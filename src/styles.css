@@ -120,6 +120,11 @@ summary { cursor: pointer; font-weight: 600; padding: 10px 0; }
 .callout { margin-top: 24px; padding: 18px; border-radius: 14px; background: var(--up-soft); }
 .callout h2 { margin: 0 0 6px; }
 .callout .secondary { margin-top: 14px; }
+.callout ul { margin-top: 12px; }
+.callout li { display: flex; justify-content: space-between; gap: 14px; padding: 7px 0; border-top: 1px solid color-mix(in srgb, var(--up) 22%, transparent); font-size: .9375rem; }
+.callout li b { text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
+.callout .link { min-height: 44px; padding: 10px; color: var(--ink); }
+.muscles { color: var(--soft); margin: -4px 0 12px; }
 
 /* Sesión */
 .session-top { display: flex; align-items: center; gap: 6px; margin: 0 -10px 6px; }
@@ -179,6 +184,7 @@ summary { cursor: pointer; font-weight: 600; padding: 10px 0; }
 .rest-bar i { display: block; height: 100%; background: var(--pin); transform-origin: left; transition: transform .25s linear; }
 .rest-next { font-size: 1.25rem; }
 .rest-note { color: var(--up); font-weight: 700; margin-top: 4px; }
+.tip { margin: 14px auto 0; max-width: 34ch; color: var(--soft); text-wrap: balance; }
 .rest .primary { margin-top: 22px; }
 .rest-actions { display: flex; justify-content: center; gap: 24px; margin-top: 8px; }
 .rest-actions button { min-height: 44px; color: var(--soft); font-weight: 600; font-size: .9375rem; }
@@ -188,6 +194,7 @@ summary { cursor: pointer; font-weight: 600; padding: 10px 0; }
 .results { margin-top: 28px; border-top: 1px solid var(--line); }
 .results li { display: grid; grid-template-columns: 1fr auto; gap: 0 12px; padding: 12px 0; border-bottom: 1px solid var(--line); }
 .results b { font-variant-numeric: tabular-nums; }
+.results small { color: var(--soft); font-size: .9375rem; }
 .results em { grid-column: 2; text-align: right; font-style: normal; color: var(--soft); font-size: .9375rem; }
 .up, .results .up { color: var(--up); font-weight: 700; }
 

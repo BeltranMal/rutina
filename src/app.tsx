@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "preact/hooks";
-import { closedKey, indexHistory, today, volumeUpgrade } from "./history.ts";
+import { advise } from "./coach.ts";
+import { closedKey, indexHistory, today } from "./history.ts";
 import { currentPlan } from "./state.ts";
 import { useStore, type Profile } from "./store.ts";
 import { Icon, useNow } from "./ui.tsx";
@@ -46,6 +47,9 @@ function Main({ profile, changeProfile, route, go }: { profile: Profile; changeP
   const { state } = store;
   const now = useNow();
   const index = useMemo(() => indexHistory(state), [state]);
+  // Con una sesión empezada no se aconseja: cambiar la rutina la dejaría afuera.
+  const date = new Date(now).toDateString();
+  const advice = useMemo(() => advise(state, Date.now(), index), [index, date]);
   const [proposal, setProposal] = useState(false);
   const [active, setActive] = useState<{ week: number; day: string } | null>(null);
 
@@ -69,8 +73,6 @@ function Main({ profile, changeProfile, route, go }: { profile: Profile; changeP
   const plan = currentPlan(state);
   const empty = !plan && Object.keys(state.log).length === 0;
   const next = today(state, now);
-  // Con una sesión empezada, cambiar de versión del plan la dejaría afuera.
-  const upgrade = next.mode === "active" ? null : volumeUpgrade(state, now, "mas-volumen");
 
   function start(day = next.day, week = next.week) {
     store.startSession(week);
@@ -78,11 +80,6 @@ function Main({ profile, changeProfile, route, go }: { profile: Profile; changeP
     go("sesion");
   }
   const leave = () => go("hoy", true);
-  const addVolume = () => {
-    const id = crypto.randomUUID();
-    const next = volumeUpgrade(state, Date.now(), id);
-    if (next) store.saveTrainingPlan(next, true);
-  };
   const inSession = route === "sesion" && !empty && active !== null;
   const setup = route === "armar";
 
@@ -93,7 +90,7 @@ function Main({ profile, changeProfile, route, go }: { profile: Profile; changeP
     : inSession ? <SessionView key={active.week + active.day} store={store} index={index} week={active.week} day={active.day} onLeave={leave} onReopen={() => store.reopenSession(closedKey(plan, active.week, active.day))} onFinish={() => store.closeSession(closedKey(plan, active.week, active.day))} />
     : route === "rutina" ? <PlanView store={store} busy={next.mode === "active"} proposal={proposal} onAccept={() => { setProposal(false); leave(); }} onSetup={() => go("armar")} onTrain={(day) => start(day, state.week)} />
     : route === "progreso" ? <ProgressView store={store} index={index} now={now} />
-    : <TodayView state={state} index={index} now={now} today={next} onStart={() => start()} upgrade={upgrade !== null} onUpgrade={addVolume} />;
+    : <TodayView store={store} index={index} now={now} today={next} onStart={() => start()} advice={next.mode === "active" ? null : advice} />;
 
   const bare = setup || inSession || (empty && (route === "hoy" || route === "sesion"));
   return (

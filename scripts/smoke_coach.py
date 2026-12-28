@@ -26,9 +26,9 @@ with app() as a:
     page.get_by_role("checkbox", name="Prensa de piernas", exact=True).check()
     a.button("Armar mi rutina").click()
     a.button("Me sirve, empezar").click()
-    page.locator(".board").wait_for()
-    assert "Prensa de piernas" not in page.locator(".board").inner_text()
-    assert " kg" not in page.locator(".board").inner_text(), "no se inventan pesos"
+    page.locator(".today .board").wait_for()
+    assert "Prensa de piernas" not in page.locator(".today .board").inner_text()
+    assert " kg" not in page.locator(".today .board").inner_text(), "no se inventan pesos"
     a.tab("Rutina")
     expect(page.locator("article.day")).to_have_count(2)
     assert "lunes y jueves" in page.locator(".lead").inner_text()

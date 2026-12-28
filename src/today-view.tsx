@@ -1,4 +1,7 @@
-import { addDays, dayStatus, localDay, monday, sessionExercises, targetFor, trainedDates, weekdaysOf, type HistoryIndex, type Today } from "./history.ts";
+import { AdviceCard } from "./coach-view.tsx";
+import { musclesOf, type Advice } from "./coach.ts";
+import type { Store } from "./store.ts";
+import { addDays, dayStatus, isLight, localDay, monday, sessionExercises, targetFor, trainedDates, weekdaysOf, type HistoryIndex, type Today } from "./history.ts";
 import { estimateMinutes, planDays } from "./planner.ts";
 import { Mascot } from "./mascot.tsx";
 import { currentPlan, type State } from "./state.ts";
@@ -47,8 +50,9 @@ export function WeekStrip({ state, now }: { state: State; now: number }) {
   );
 }
 
-export function TodayView(props: { state: State; index: HistoryIndex; now: number; today: Today; onStart: () => void; upgrade: boolean; onUpgrade: () => void }) {
-  const { state, index, now, today } = props;
+export function TodayView(props: { store: Store; index: HistoryIndex; now: number; today: Today; onStart: () => void; advice: Advice | null }) {
+  const { index, now, today } = props;
+  const { state } = props.store;
   const plan = currentPlan(state);
   const list = sessionExercises(state, today.week, today.day);
   const info = planDays(plan).find((d) => d.id === today.day)!;
@@ -60,10 +64,12 @@ export function TodayView(props: { state: State; index: HistoryIndex; now: numbe
     : today.mode === "done" ? "Listo por hoy"
     : today.mode === "rest" ? "Hoy descansás"
     : name ? `${name}, hoy entrenás` : "Hoy entrenás";
-  const minutes = planDay ? estimateMinutes(planDay) : 60;
+  const light = isLight(state, now);
+  const minutes = planDay ? estimateMinutes({ ...planDay, rows: planDay.rows.map((r, i) => ({ ...r, sets: list[i]?.sets ?? r.sets })) }) : 60;
   const subtitle = today.mode === "active" ? `Llevás ${status.done} de ${status.total} series.`
-    : today.mode === "train" ? `${info.focus}. Unos ${minutes} minutos.`
+    : today.mode === "train" ? `${info.focus}, unos ${minutes} minutos.`
     : `La próxima es ${relativeDay(today.nextDate, now)}: ${info.focus.toLowerCase()}, unos ${minutes} minutos.`;
+  const muscles = musclesOf(list).map((m) => m.toLowerCase());
   const targets = list.map((ex) => ({ ex, target: targetFor(state, index, ex, today.week, now) }));
   const ups = targets.filter((t) => t.target.kind === "load").length;
 
@@ -75,25 +81,19 @@ export function TodayView(props: { state: State; index: HistoryIndex; now: numbe
         <p class="lead">{subtitle}{today.mode !== "active" && ups > 0 ? ` Subís de peso en ${ups === 1 ? "un ejercicio" : ups + " ejercicios"}.` : ""}</p>
       </div>{today.mode === "rest" || today.mode === "done" ? <Mascot pose="descansa" /> : null}</div>
       <WeekStrip state={state} now={now} />
+      {props.advice ? <AdviceCard advice={props.advice} store={props.store} /> : null}
 
       <h2>{today.mode === "train" || today.mode === "active" ? "Lo que hacés hoy" : "Lo que viene"}</h2>
+      <p class="muscles">{light ? "Semana liviana: mitad de series y sin apretar. " : ""}{muscles.length ? `Trabajás ${muscles.length > 1 ? muscles.slice(0, -1).join(", ") + " y " + muscles.at(-1) : muscles[0]}.` : ""}</p>
       <ul class="board">
         {targets.map(({ ex, target }) => (
           <li key={ex.id}>
             <Thumb ex={ex} inventory={state.inventory} plan={plan} />
             <div><strong>{ex.name}</strong><span class={"tag is-" + target.kind}>{target.short}</span></div>
-            <p class="load">{target.kg !== null ? <b>{kgText(target.kg)}<small> kg</small></b> : null}<span>{ex.sets} × {target.reps}</span></p>
+            <p class="load">{target.kg ? <b>{kgText(target.kg)}<small> kg</small></b> : null}<span>{ex.sets} × {target.reps}{ex.timed ? " s" : ""}</span></p>
           </li>
         ))}
       </ul>
-
-      {props.upgrade ? (
-        <aside class="callout">
-          <h2>Ya podés hacer más</h2>
-          <p>Venís cuatro semanas entrenando seguido. El siguiente paso es sumar una tercera serie en los ejercicios principales, sin pasarte de tu tiempo.</p>
-          <button type="button" class="secondary" onClick={props.onUpgrade}>Sumar una serie</button>
-        </aside>
-      ) : null}
 
       <div class="dock">
         <button type="button" class={today.mode === "train" || today.mode === "active" ? "primary" : "secondary"} onClick={props.onStart}>

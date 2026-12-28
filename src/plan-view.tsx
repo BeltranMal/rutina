@@ -1,16 +1,16 @@
 import { useState } from "preact/hooks";
 import { dayStatus, localDay, weekdaysOf } from "./history.ts";
 import { gymById } from "./gyms.ts";
-import { CATALOG, CUSTOM_KINDS, GOALS, GROUP_LABEL, allPlanExercises, available, catalogById, clonePlan, estimateMinutes, generatePlan, groupFor, planDays, planExercises, registerCustom, rowFor, DEFAULT_SETTINGS, type CustomKind, type Plan, type PlanDay, type Row } from "./planner.ts";
+import { CATALOG, CUSTOM_KINDS, GOALS, GROUP_LABEL, allPlanExercises, available, catalogById, clonePlan, estimateMinutes, generatePlan, groupFor, plannedVolume, planDays, planExercises, registerCustom, rowFor, DEFAULT_SETTINGS, type CustomKind, type Plan, type PlanDay, type Row } from "./planner.ts";
 import type { Exercise } from "./program.ts";
 import { currentPlan } from "./state.ts";
 import type { Store } from "./store.ts";
 import { Mascot } from "./mascot.tsx";
 import { DAY_LETTERS, GymSelect, Icon, Sheet, Thumb, dayName } from "./ui.tsx";
-import { missingGroups, plannedVolume, reasons } from "./why.ts";
+import { missingGroups, reasons } from "./why.ts";
 
 const newId = () => crypto.randomUUID();
-const range = (r: { repMin: number; repMax: number }) => (r.repMin === r.repMax ? String(r.repMin) : `${r.repMin}–${r.repMax}`);
+const range = (r: { repMin: number; repMax: number; catalogId?: string }) => (r.repMin === r.repMax ? String(r.repMin) : `${r.repMin}–${r.repMax}`) + (catalogById(r.catalogId ?? "")?.timed ? " s" : "");
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 
 type Props = { store: Store; busy: boolean; proposal: boolean; onAccept: () => void; onSetup: () => void; onTrain: (day: string) => void };
@@ -83,7 +83,7 @@ function Why({ plan }: { plan: Plan }) {
       <p>{plan.mode === "manual" ? "Esta la armaste o la ajustaste vos. Estas son las reglas que uso cuando propongo una con tus respuestas." : "Sale de reglas fijas y de lo que respondiste. No la inventa una IA: con las mismas respuestas, te propongo lo mismo."}</p>
       <dl>{reasons(plan).map((r) => <div key={r.title}><dt>{r.title}</dt><dd>{r.text} <em>{r.basis === "evidencia" ? "Con respaldo de estudios." : "Criterio de la app."}</em></dd></div>)}</dl>
       <h3>Series por semana en esta rutina</h3>
-      <ul class="tally">{plannedVolume(plan).map((v) => <li key={v.name}>{v.name} <b>{String(v.sets).replace(".", ",")}</b></li>)}</ul>
+      <ul class="tally">{plannedVolume(plan).filter((v) => v.sets > 0).map((v) => <li key={v.name}>{v.name} <b>{String(v.sets).replace(".", ",")}</b></li>)}</ul>
       <p class="quiet">Para ganar músculo la referencia es 10 por músculo. Con menos también se avanza, sobre todo al empezar. Si un músculo solo ayuda, cuenta media serie.</p>
       {missing.length ? <p class="quiet">No trabaja: {missing.map((g) => GROUP_LABEL[g].toLowerCase()).join(", ")}.</p> : null}
       <p class="quiet">Tu edad, altura y peso no cambian la rutina. Los kilos salen de lo que registrás. Fuentes: <a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC12965823/" target="_blank" rel="noreferrer">guía ACSM 2026</a> y <a href="https://doi.org/10.1007/s40279-025-02344-w" target="_blank" rel="noreferrer">Pelland 2026</a>.</p>
@@ -110,7 +110,12 @@ function Editor({ store, initial, row, onSave, onClose }: { store: Store; initia
   function choose(ex: Exercise) {
     const { day, row } = picking!;
     const own = ex.id.startsWith("propio-") ? { name: ex.name } : { name: undefined };
-    if (row) patch(day, row, { catalogId: ex.id, ...own });
+    const before = row ? draft.days[day].rows.find((r) => r.id === row) : undefined;
+    if (row && before) {
+      // Pasar de repeticiones a segundos, o al revés, necesita otro rango.
+      const other = !!catalogById(before.catalogId)?.timed !== !!ex.timed ? rowFor(ex.id, row, draft.settings) : null;
+      patch(day, row, { catalogId: ex.id, ...own, ...(other ? { repMin: other.repMin, repMax: other.repMax } : {}) });
+    }
     else {
       const id = `p-${draft.id}-${newId()}`;
       rows(day, (l) => [...l, { ...rowFor(ex.id, id, draft.settings), ...own }]);
@@ -163,8 +168,8 @@ function Editor({ store, initial, row, onSave, onClose }: { store: Store; initia
                   {expanded ? <div class="edit-body">
                     <button type="button" class="secondary" onClick={() => setPicking({ day: d, row: r.id })}>Cambiar ejercicio</button>
                     <Stepper label="Series" value={r.sets} min={1} max={6} onChange={(sets) => patch(d, r.id, { sets })} />
-                    <Stepper label="Repeticiones, mínimo" value={r.repMin} min={1} max={30} onChange={(n) => patch(d, r.id, { repMin: n, repMax: Math.max(n, r.repMax) })} />
-                    <Stepper label="Repeticiones, máximo" value={r.repMax} min={1} max={30} onChange={(n) => patch(d, r.id, { repMax: n, repMin: Math.min(n, r.repMin) })} />
+                    <Stepper label={ex.timed ? "Segundos, mínimo" : "Repeticiones, mínimo"} value={r.repMin} min={ex.timed ? 5 : 1} max={ex.timed ? 180 : 30} step={ex.timed ? 5 : 1} onChange={(n) => patch(d, r.id, { repMin: n, repMax: Math.max(n, r.repMax) })} />
+                    <Stepper label={ex.timed ? "Segundos, máximo" : "Repeticiones, máximo"} value={r.repMax} min={ex.timed ? 5 : 1} max={ex.timed ? 180 : 30} step={ex.timed ? 5 : 1} onChange={(n) => patch(d, r.id, { repMax: n, repMin: Math.min(n, r.repMin) })} />
                     <Stepper label="Descanso" value={r.rest} min={30} max={300} step={15} show={clock} onChange={(rest) => patch(d, r.id, { rest })} />
                     <div class="edit-actions">
                       <button type="button" disabled={i === 0} onClick={() => rows(d, (l) => swap(l, i, i - 1))}>Subir</button>

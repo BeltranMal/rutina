@@ -1,13 +1,15 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { MovementStage } from "./figure.tsx";
-import { localDay, previousSessions, sessionExercises, stepFor, targetFor, today, type HistoryIndex } from "./history.ts";
+import { PainSheet } from "./coach-view.tsx";
+import { cue, unskip } from "./coach.ts";
+import { localDay, previousSessions, sessionExercises, skipped, stepFor, targetFor, today, upcoming, type HistoryIndex } from "./history.ts";
 import { Mascot } from "./mascot.tsx";
 import { available, catalogById, catalogIdOf, getMachine, groupFor, machineKey, planDays } from "./planner.ts";
 import { formatRest, slotKey, type Exercise } from "./program.ts";
-import { EFFORT, estimatedMax, nextSet, warmup, workOf, type Target } from "./progression.ts";
+import { EFFORT, nextSet, restAfter, strength, warmup, workOf, type NextSet, type Target } from "./progression.ts";
 import { currentPlan, secondsRemaining, sessionSummary, type SetEntry } from "./state.ts";
 import type { Store } from "./store.ts";
-import { Icon, Positions, Sheet, Thumb, dayName, fromLocalDay, kgText, parseNumber, shortDate } from "./ui.tsx";
+import { Icon, Positions, Sheet, Thumb, dayName, fromLocalDay, kgText, parseNumber, setText, shortDate } from "./ui.tsx";
 
 type Rest = { seconds: number; deadline: number; set: number };
 type Props = { store: Store; index: HistoryIndex; week: number; day: string; onLeave: () => void; onFinish: () => void; onReopen: () => void };
@@ -18,11 +20,14 @@ export function SessionView({ store, index, week, day, onLeave, onFinish, onReop
   const list = sessionExercises(state, week, day);
   const entryOf = (ex: Exercise) => state.log[slotKey(week, ex.id)] as SetEntry | undefined;
   const count = (ex: Exercise) => (entryOf(ex) ? workOf(entryOf(ex)!).length : 0);
-  const pending = (from: number) => [...list.slice(from), ...list.slice(0, from)].find((ex) => count(ex) < ex.sets);
+  const skip = (ex: Exercise) => skipped(state, slotKey(week, ex.id));
+  const open = (ex: Exercise) => !skip(ex) && count(ex) < ex.sets;
+  const pending = (from: number) => [...list.slice(from), ...list.slice(0, from)].find(open);
 
   const [currentId, setCurrentId] = useState(() => pending(0)?.id ?? list[0]?.id);
   const [rest, setRest] = useState<Rest | null>(null);
-  const [sheet, setSheet] = useState<"list" | "technique" | "swap" | "finish" | null>(null);
+  const [lighter, setLighter] = useState<{ slot: string; kg: number } | null>(null);
+  const [sheet, setSheet] = useState<"list" | "technique" | "swap" | "finish" | "pain" | null>(null);
   const [finished, setFinished] = useState(() => pending(0) === undefined);
   const position = Math.max(0, list.findIndex((ex) => ex.id === currentId));
   const ex = list[position];
@@ -32,8 +37,12 @@ export function SessionView({ store, index, week, day, onLeave, onFinish, onReop
   if (finished) return <Finished store={store} index={index} week={week} day={day} list={list} onLeave={onLeave} onBack={() => { onReopen(); setFinished(false); }} />;
 
   const entry = entryOf(ex) ?? { reps: new Array(ex.sets).fill(0), kg: new Array(ex.sets).fill(0) };
-  const goal = targetFor(state, index, ex, week, Date.now());
+  const planned = targetFor(state, index, ex, week, Date.now());
+  const slot = slotKey(week, ex.id) + catalogIdOf(ex);
+  const goal: Target = lighter?.slot === slot ? { ...planned, kind: "care", kg: lighter.kg, reps: ex.repMin, short: "Más liviano", why: "Recorrido cómodo y lento. Si vuelve a doler, dejalo por hoy." } : planned;
   const setIndex = entry.reps.findIndex((r) => r === 0);
+  const heavier = lighter?.slot === slot && (workOf(entry).at(-1)?.kg ?? 0) > lighter.kg;
+  const upNext: NextSet = heavier ? { kg: goal.kg, reps: goal.reps, note: goal.why } : nextSet(ex, goal, entry, stepFor(state, ex));
   const started = list.some((e) => count(e) > 0);
 
   function finish() {
@@ -44,21 +53,22 @@ export function SessionView({ store, index, week, day, onLeave, onFinish, onReop
   }
   function log(kg: number, reps: number, rir: number) {
     store.logSet(ex, setIndex, reps, kg, rir);
-    if (count(ex) + 1 < ex.sets) { setRest({ seconds: ex.rest, deadline: Date.now() + ex.rest * 1000, set: setIndex }); return; }
-    const after = [...list.slice(position + 1), ...list.slice(0, position)].find((e) => count(e) < e.sets);
+    if (count(ex) + 1 < ex.sets) { const seconds = restAfter(ex, rir); setRest({ seconds, deadline: Date.now() + seconds * 1000, set: setIndex }); return; }
+    const after = [...list.slice(position + 1), ...list.slice(0, position)].find(open);
     if (after) select(after.id); else finish();
   }
   function undo(i: number) {
     store.logSet(ex, i, 0, entry.kg[i], null); setRest(null);
   }
-  const skipTo = [...list.slice(position + 1), ...list.slice(0, position)].find((e) => count(e) < e.sets);
+  const skipTo = [...list.slice(position + 1), ...list.slice(0, position)].find(open);
+  const leave = () => (skipTo ? select(skipTo.id) : started ? finish() : onLeave());
 
   return (
     <section class="session">
       <header class="session-top">
         <button type="button" class="icon-button" aria-label="Salir de la sesión" onClick={onLeave}><Icon name="close" /></button>
         <div class="segments" role="progressbar" aria-label="Series completadas" aria-valuemin={0} aria-valuemax={list.reduce((s, e) => s + e.sets, 0)} aria-valuenow={list.reduce((s, e) => s + count(e), 0)}>
-          {list.map((e) => <i key={e.id} class={e.id === ex.id ? "current" : ""}><b style={{ width: (100 * count(e)) / e.sets + "%" }} /></i>)}
+          {list.map((e) => <i key={e.id} class={e.id === ex.id ? "current" : ""}><b style={{ width: skip(e) ? "100%" : (100 * count(e)) / e.sets + "%" }} /></i>)}
         </div>
         <button type="button" class="icon-button" aria-label="Ver todos los ejercicios" onClick={() => setSheet("list")}><Icon name="list" /></button>
       </header>
@@ -68,20 +78,23 @@ export function SessionView({ store, index, week, day, onLeave, onFinish, onReop
         <button type="button" class="chip" onClick={() => setSheet("technique")}>Técnica</button>
       </div>
 
-      {rest && setIndex >= 0
-        ? <RestPanel key={rest.deadline} rest={rest} next={nextSet(ex, goal, entry, stepFor(state, ex))} setNumber={setIndex + 1} sets={ex.sets} last={{ reps: entry.reps[rest.set], kg: entry.kg[rest.set] }} onUndo={() => undo(rest.set)} onExtend={() => setRest({ ...rest, seconds: rest.seconds + 30, deadline: Math.max(rest.deadline, Date.now()) + 30_000 })} onDone={() => setRest(null)} />
+      {skip(ex)
+        ? <div class="exercise-done"><p>Lo dejaste por hoy.</p><button type="button" class="primary" onClick={leave}>{skipTo ? `Seguir con ${skipTo.name}` : "Terminar sesión"}</button><button type="button" class="secondary" onClick={() => store.apply((s) => unskip(s, week, ex.id))}>Hacerlo igual</button></div>
+        : rest && setIndex >= 0
+        ? <RestPanel key={rest.deadline} rest={rest} ex={ex} tip={cue(ex, setIndex)} next={upNext} setNumber={setIndex + 1} sets={ex.sets} last={{ reps: entry.reps[rest.set], kg: entry.kg[rest.set] }} onUndo={() => undo(rest.set)} onExtend={() => setRest({ ...rest, seconds: rest.seconds + 30, deadline: Math.max(rest.deadline, Date.now()) + 30_000 })} onDone={() => setRest(null)} />
         : setIndex >= 0
-          ? <SetPanel key={ex.id + catalogIdOf(ex) + setIndex} ex={ex} goal={goal} entry={entry} setIndex={setIndex} step={stepFor(state, ex)} showWarmup={!started} onLog={log} />
+          ? <SetPanel key={slot + setIndex + (lighter?.slot === slot ? lighter.kg : "")} ex={ex} goal={goal} next={upNext} setIndex={setIndex} step={stepFor(state, ex)} showWarmup={!started} onLog={log} />
           : <div class="exercise-done"><p>Ejercicio completo.</p><button type="button" class="primary" onClick={() => (skipTo ? select(skipTo.id) : finish())}>{skipTo ? `Seguir con ${skipTo.name}` : "Terminar sesión"}</button></div>}
 
       {entry.reps.some((r) => r > 0) && !rest ? (
         <ul class="logged" aria-label="Series registradas">
-          {entry.reps.map((r, i) => r > 0 ? <li key={i}><span>Serie {i + 1}</span><b>{kgText(entry.kg[i])} kg × {r}</b><button type="button" aria-label={`Deshacer serie ${i + 1}`} onClick={() => undo(i)}>Deshacer</button></li> : null)}
+          {entry.reps.map((r, i) => r > 0 ? <li key={i}><span>Serie {i + 1}</span><b>{setText(ex, entry.kg[i], r)}</b><button type="button" aria-label={`Deshacer serie ${i + 1}`} onClick={() => undo(i)}>Deshacer</button></li> : null)}
         </ul>
       ) : null}
 
       <footer class="session-foot">
         {count(ex) === 0 ? <button type="button" onClick={() => setSheet("swap")}>Cambiar ejercicio</button> : null}
+        {setIndex >= 0 && !skip(ex) ? <button type="button" onClick={() => setSheet("pain")}>Me molesta</button> : null}
         {skipTo ? <button type="button" onClick={() => select(skipTo.id)}>Dejar para después</button> : null}
         {started ? <button type="button" onClick={() => (pending(0) ? setSheet("finish") : finish())}>Terminar sesión</button> : null}
       </footer>
@@ -89,12 +102,13 @@ export function SessionView({ store, index, week, day, onLeave, onFinish, onReop
       {sheet === "list" ? (
         <Sheet title={planDays(plan).find((d) => d.id === day)?.focus ?? "Ejercicios"} onClose={() => setSheet(null)}>
           <ul class="picker">{list.map((e) => (
-            <li key={e.id}><button type="button" aria-current={e.id === ex.id ? "true" : undefined} onClick={() => select(e.id)}><Thumb ex={e} inventory={state.inventory} plan={plan} /><span><strong>{e.name}</strong><small>{count(e) >= e.sets ? "Completo" : `${count(e)} de ${e.sets} series`}</small></span>{count(e) >= e.sets ? <Icon name="check" /> : null}</button></li>
+            <li key={e.id}><button type="button" aria-current={e.id === ex.id ? "true" : undefined} onClick={() => select(e.id)}><Thumb ex={e} inventory={state.inventory} plan={plan} /><span><strong>{e.name}</strong><small>{skip(e) ? "Lo dejaste por hoy" : count(e) >= e.sets ? "Completo" : `${count(e)} de ${e.sets} series`}</small></span>{count(e) >= e.sets ? <Icon name="check" /> : null}</button></li>
           ))}</ul>
         </Sheet>
       ) : null}
       {sheet === "technique" ? <Technique store={store} ex={ex} index={index} week={week} onClose={() => setSheet(null)} /> : null}
       {sheet === "swap" ? <Swap store={store} ex={ex} list={list} week={week} onClose={() => setSheet(null)} /> : null}
+      {sheet === "pain" ? <PainSheet store={store} ex={ex} week={week} kg={upNext.kg} untouched={count(ex) === 0} onSkip={leave} onLighter={(kg) => { setRest(null); setLighter({ slot, kg }); }} onClose={() => setSheet(null)} /> : null}
       {sheet === "finish" ? (
         <Sheet title="¿Terminás acá?" onClose={() => setSheet(null)}>
           <p>Te quedan series sin hacer. Lo que registraste queda guardado y la próxima vez seguís con la sesión siguiente.</p>
@@ -108,15 +122,15 @@ export function SessionView({ store, index, week, day, onLeave, onFinish, onReop
 
 /* ---- Registrar una serie ---- */
 
-function SetPanel(props: { ex: Exercise; goal: Target; entry: SetEntry; setIndex: number; step: number; showWarmup: boolean; onLog: (kg: number, reps: number, rir: number) => void }) {
-  const { ex, goal, entry, setIndex, step } = props;
-  const next = nextSet(ex, goal, entry, step);
+function SetPanel(props: { ex: Exercise; goal: Target; next: NextSet; setIndex: number; step: number; showWarmup: boolean; onLog: (kg: number, reps: number, rir: number) => void }) {
+  const { ex, goal, next, setIndex, step } = props;
   const [kg, setKg] = useState<number | null>(next.kg);
   const [reps, setReps] = useState(next.reps);
   // El valor vale desde que se escribe: en iOS el toque en un botón puede no quitar el foco.
   const [repsDraft, setRepsDraft] = useState<string | null>(null);
   const [missing, setMissing] = useState(false);
-  const log = (rir: number) => { if (!kg) { setMissing(true); return; } props.onLog(kg, reps, rir); };
+  const log = (rir: number) => { if (kg === null || (!kg && !ex.body)) { setMissing(true); return; } props.onLog(kg, reps, rir); };
+  const by = ex.timed ? 5 : 1;
   const warm = props.showWarmup && setIndex === 0 ? warmup(kg, step) : [];
 
   return (
@@ -125,46 +139,46 @@ function SetPanel(props: { ex: Exercise; goal: Target; entry: SetEntry; setIndex
       {setIndex === 0 ? <div class="why"><strong>{goal.short}</strong><p>{goal.why}</p></div> : next.note ? <div class="why"><strong>{next.note}</strong></div> : null}
       <p class="set-number">Serie {setIndex + 1} de {ex.sets}</p>
       <div class="controls">
-        <Stack kg={kg} step={step} missing={missing} onChange={(v) => { setKg(v); setMissing(false); }} />
+        <Stack kg={kg} step={step} zero={!!ex.body} missing={missing} onChange={(v) => { setKg(v); setMissing(false); }} />
         <div class="reps">
-          <button type="button" aria-label="Una repetición más" onClick={() => setReps(Math.min(100, reps + 1))}>+</button>
-          <label><input inputMode="numeric" aria-label="Repeticiones" value={repsDraft ?? reps} onClick={(e) => e.currentTarget.select()} onInput={(e) => { const raw = e.currentTarget.value; setRepsDraft(raw); const n = repsOf(raw); if (n) setReps(n); }} onBlur={() => setRepsDraft(null)} /><span>reps</span></label>
-          <button type="button" aria-label="Una repetición menos" onClick={() => setReps(Math.max(1, reps - 1))}>−</button>
+          <button type="button" aria-label={ex.timed ? "Cinco segundos más" : "Una repetición más"} onClick={() => setReps(Math.min(300, reps + by))}>+</button>
+          <label><input inputMode="numeric" aria-label={ex.timed ? "Segundos" : "Repeticiones"} value={repsDraft ?? reps} onClick={(e) => e.currentTarget.select()} onInput={(e) => { const raw = e.currentTarget.value; setRepsDraft(raw); const n = repsOf(raw); if (n) setReps(n); }} onBlur={() => setRepsDraft(null)} /><span>{ex.timed ? "seg" : "reps"}</span></label>
+          <button type="button" aria-label={ex.timed ? "Cinco segundos menos" : "Una repetición menos"} onClick={() => setReps(Math.max(1, reps - by))}>−</button>
         </div>
       </div>
       {missing ? <p role="alert" class="field-error">Poné el peso que usaste para registrar la serie.</p> : null}
       {warm.length ? <p class="warmup">Antes, para entrar en calor: {warm.map((w) => `${w.reps} con ${kgText(w.kg)}\u00a0kg`).join(" y ")}.</p> : null}
       <fieldset class="effort">
-        <legend>Al terminar, ¿cuántas más podías hacer?</legend>
-        <button type="button" onClick={() => log(EFFORT.limit)}><b>Ninguna</b><small>al límite</small></button>
-        <button type="button" onClick={() => log(EFFORT.right)}><b>1 a 3</b><small>justo</small></button>
-        <button type="button" onClick={() => log(EFFORT.easy)}><b>4 o más</b><small>me sobró</small></button>
+        <legend>{ex.timed ? "Al terminar, ¿cuánto más aguantabas?" : "Al terminar, ¿cuántas más podías hacer?"}</legend>
+        <button type="button" onClick={() => log(EFFORT.limit)}><b>{ex.timed ? "Nada" : "Ninguna"}</b><small>al límite</small></button>
+        <button type="button" onClick={() => log(EFFORT.right)}><b>{ex.timed ? "Un poco" : "1 a 3"}</b><small>justo</small></button>
+        <button type="button" onClick={() => log(EFFORT.easy)}><b>{ex.timed ? "Bastante" : "4 o más"}</b><small>me sobró</small></button>
       </fieldset>
     </div>
   );
 }
 
-const weightOf = (raw: string) => { const n = Math.round(parseNumber(raw) * 2) / 2; return n > 0 && n <= 1000 ? n : null; };
-const repsOf = (raw: string) => { const n = Math.floor(parseNumber(raw)); return n >= 1 && n <= 100 ? n : null; };
+const weightOf = (raw: string, zero: boolean) => { const n = Math.round(parseNumber(raw) * 2) / 2; return raw.trim() && (n > 0 || (zero && n === 0)) && n <= 1000 ? n : null; };
+const repsOf = (raw: string) => { const n = Math.floor(parseNumber(raw)); return n >= 1 && n <= 300 ? n : null; };
 
 /** La pila de placas de la máquina, con el pin en el peso elegido. */
-function Stack({ kg, step, missing, onChange }: { kg: number | null; step: number; missing: boolean; onChange: (kg: number) => void }) {
+function Stack({ kg, step, zero, missing, onChange }: { kg: number | null; step: number; zero: boolean; missing: boolean; onChange: (kg: number) => void }) {
   const [draft, setDraft] = useState<string | null>(null);
   const at = kg ?? 0;
   const plate = (n: number) => {
     const value = Math.round((at + n * step) * 2) / 2;
-    const ok = value > 0 && value <= 1000;
+    const ok = (value > 0 || (zero && value === 0)) && value <= 1000;
     return <button key={n} type="button" class={n < 0 ? "plate lifted" : "plate"} disabled={!ok} aria-label={ok ? `${n < 0 ? "Bajar" : "Subir"} a ${kgText(value)} kg` : undefined} onClick={() => onChange(value)}>{ok ? kgText(value) : ""}</button>;
   };
   function commit(raw: string) {
-    const n = weightOf(raw);
-    if (n) onChange(n);
+    const n = weightOf(raw, zero);
+    if (n !== null) onChange(n);
     setDraft(null);
   }
   return (
     <div class="stack">
       {plate(-2)}{plate(-1)}
-      <label class={"plate pinned" + (missing ? " missing" : "")}><input inputMode="decimal" aria-label="Peso en kg" placeholder="Peso" value={draft ?? (kg === null ? "" : kgText(kg))} onClick={(e) => e.currentTarget.select()} onInput={(e) => { const raw = e.currentTarget.value; setDraft(raw); const n = weightOf(raw); if (n) onChange(n); }} onChange={(e) => commit(e.currentTarget.value)} /><span>kg</span></label>
+      <label class={"plate pinned" + (missing ? " missing" : "")}><input inputMode="decimal" aria-label="Peso en kg" placeholder="Peso" value={draft ?? (kg === null ? "" : kgText(kg))} onClick={(e) => e.currentTarget.select()} onInput={(e) => { const raw = e.currentTarget.value; setDraft(raw); const n = weightOf(raw, zero); if (n !== null) onChange(n); }} onChange={(e) => commit(e.currentTarget.value)} /><span>{zero ? "kg extra" : "kg"}</span></label>
       {plate(1)}{plate(2)}
     </div>
   );
@@ -172,7 +186,7 @@ function Stack({ kg, step, missing, onChange }: { kg: number | null; step: numbe
 
 /* ---- Descanso ---- */
 
-function RestPanel(props: { rest: Rest; next: { kg: number | null; reps: number; note: string | null }; setNumber: number; sets: number; last: { reps: number; kg: number }; onUndo: () => void; onExtend: () => void; onDone: () => void }) {
+function RestPanel(props: { rest: Rest; ex: Exercise; tip: string; next: { kg: number | null; reps: number; note: string | null }; setNumber: number; sets: number; last: { reps: number; kg: number }; onUndo: () => void; onExtend: () => void; onDone: () => void }) {
   const { rest, next } = props;
   const [left, setLeft] = useState(() => secondsRemaining(rest.deadline, Date.now()));
   const notified = useRef(false);
@@ -190,12 +204,13 @@ function RestPanel(props: { rest: Rest; next: { kg: number | null; reps: number;
   }, [left]);
   return (
     <div class={left === 0 ? "rest over" : "rest"}>
-      <p class="logged-line">Anotado: {kgText(props.last.kg)} kg × {props.last.reps} <button type="button" onClick={props.onUndo}>Corregir</button></p>
+      <p class="logged-line">Anotado: {setText(props.ex, props.last.kg, props.last.reps)} <button type="button" onClick={props.onUndo}>Corregir</button></p>
       <p role="status" class="sr-only">{left === 0 ? "Descanso terminado" : "Descansando"}</p>
       <p class="clock" role="timer">{left === 0 ? "Dale" : formatRest(left)}</p>
       <div class="rest-bar"><i style={{ transform: `scaleX(${left / rest.seconds})` }} /></div>
-      <p class="rest-next">Serie {props.setNumber} de {props.sets}: <b>{next.kg !== null ? `${kgText(next.kg)} kg × ` : ""}{next.reps}</b></p>
+      <p class="rest-next">Serie {props.setNumber} de {props.sets}: <b>{next.kg !== null ? setText(props.ex, next.kg, next.reps) : next.reps}</b></p>
       {next.note ? <p class="rest-note">{next.note}</p> : null}
+      <p class="tip">{props.tip}</p>
       <button type="button" class="primary" onClick={props.onDone}>{left === 0 ? "Hacer la serie" : "Saltar descanso"}</button>
       <div class="rest-actions"><button type="button" onClick={props.onExtend}>Sumar 30 segundos</button><SoundToggle /></div>
     </div>
@@ -262,7 +277,7 @@ function Technique({ store, ex, index, week, onClose }: { store: Store; ex: Exer
           </select>
         </label></>
       ) : null}
-      {history.length ? <><h3>Últimas veces</h3><ul class="logged">{history.map((h) => <li key={h.slot}><span>{h.at ? shortDate(h.at) : "Sin fecha"}</span><b>{workOf(h.entry).map((w) => `${kgText(w.kg)} × ${w.reps}`).join(", ")}</b></li>)}</ul></> : null}
+      {history.length ? <><h3>Últimas veces</h3><ul class="logged">{history.map((h) => <li key={h.slot}><span>{h.at ? shortDate(h.at) : "Sin fecha"}</span><b>{workOf(h.entry).map((w) => setText(ex, w.kg, w.reps)).join(", ")}</b></li>)}</ul></> : null}
       <p class="quiet">Las fotos son de referencia; tu máquina puede ser distinta. Si duele, pará.</p>
     </Sheet>
   );
@@ -300,12 +315,13 @@ function Finished({ store, index, week, day, list, onLeave, onBack }: { store: S
   const rows = list.flatMap((ex) => {
     const entry = state.log[slotKey(week, ex.id)];
     if (!entry) return [];
-    const best = (e: SetEntry) => workOf(e).reduce((a, b) => (estimatedMax(b.kg, b.reps) > estimatedMax(a.kg, a.reps) ? b : a));
+    const best = (e: SetEntry) => workOf(e).reduce((a, b) => (strength(ex, b.kg, b.reps) > strength(ex, a.kg, a.reps) ? b : a));
     const now = best(entry);
     const before = previousSessions(index, catalogIdOf(ex), gym, slotKey(week, ex.id))[0];
     const old = before ? best(before.entry) : null;
-    const change = !old ? "Primera marca" : now.kg > old.kg ? `+${kgText(now.kg - old.kg)} kg` : now.kg === old.kg && now.reps > old.reps ? `+${now.reps - old.reps} ${now.reps - old.reps === 1 ? "repetición" : "repeticiones"}` : null;
-    return [{ ex, now, change, better: old !== null && change !== null }];
+    const change = !old ? "Primera marca" : now.kg > old.kg ? `+${kgText(now.kg - old.kg)} kg` : now.kg === old.kg && now.reps > old.reps ? `+${now.reps - old.reps} ${ex.timed ? "segundos" : now.reps - old.reps === 1 ? "repetición" : "repeticiones"}` : null;
+    const after = upcoming(state, index, ex, week, Date.now());
+    return [{ ex, now, change, after, better: old !== null && change !== null }];
   });
   const better = rows.filter((r) => r.better).length;
   const isToday = next.nextDate === localDay(Date.now());
@@ -313,8 +329,8 @@ function Finished({ store, index, week, day, list, onLeave, onBack }: { store: S
     <section class="finished">
       <Mascot pose="festeja" />
       <h1>{better ? `Mejoraste en ${better === 1 ? "un ejercicio" : better + " ejercicios"}` : "Sesión terminada"}</h1>
-      <p class="lead">{summary.sets} {summary.sets === 1 ? "serie" : "series"} y {Math.round(summary.volume).toLocaleString("es-AR")} kg levantados en total. {isToday ? "" : `Volvés el ${dayName(fromLocalDay(next.nextDate).getDay())}.`}</p>
-      <ul class="results">{rows.map((r) => <li key={r.ex.id}><span>{r.ex.name}</span><b>{kgText(r.now.kg)} kg × {r.now.reps}</b>{r.change ? <em class={r.better ? "up" : ""}>{r.change}</em> : null}</li>)}</ul>
+      <p class="lead">{summary.sets} {summary.sets === 1 ? "serie" : "series"}{summary.volume ? ` y ${Math.round(summary.volume).toLocaleString("es-AR")} kg levantados en total` : ""}. {isToday ? "" : `Volvés el ${dayName(fromLocalDay(next.nextDate).getDay())}.`}</p>
+      <ul class="results">{rows.map((r) => <li key={r.ex.id}><span>{r.ex.name}</span><b>{setText(r.ex, r.now.kg, r.now.reps)}</b>{r.after && r.after.kg !== null ? <small>La próxima: {setText(r.ex, r.after.kg, r.after.reps)}</small> : <small />}{r.change ? <em class={r.better ? "up" : ""}>{r.change}</em> : null}</li>)}</ul>
       <div class="dock"><button type="button" class="primary" onClick={onLeave}>Listo</button><button type="button" class="link" onClick={onBack}>Corregir algo de esta sesión</button></div>
     </section>
   );

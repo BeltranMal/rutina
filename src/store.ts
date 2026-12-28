@@ -2,7 +2,7 @@ import { normalizeCoach, type CoachProfile } from "./coach-profile.ts";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { slotKey, type Exercise } from "./program.ts";
 import { type Plan, type Inventory } from "./planner.ts";
-import { carryClosed } from "./history.ts";
+import { adoptPlan } from "./history.ts";
 import { BLANK, merge, same } from "./merge.ts";
 import { STATE_VERSION, customServer, pull, push, saveServer, type Remote, type SyncBase, type SyncStatus } from "./sync.ts";
 import {
@@ -60,6 +60,8 @@ export type Store = {
   closeSession: (key: string) => void;
   reopenSession: (key: string) => void;
   swapExercise: (slot: string, catalogId: string | null) => void;
+  /** Cambios que calcula el entrenador, siempre a pedido de la persona. */
+  apply: (change: (state: State) => State) => void;
   markExported: () => void;
   replace: (next: State) => void;
   saveTrainingPlan: (plan: Plan, edited?: boolean) => void;
@@ -252,9 +254,9 @@ export function useStore(profile: Profile): Store {
 
   const replace = useCallback((next: State) => update(() => next), [update]);
 
-  const saveTrainingPlan = useCallback((plan: Plan, edited = false)=>update(prev=>{const next=savePlan(prev,plan);return edited&&next!==prev?{...next,closed:{...next.closed,...carryClosed(prev,plan,Date.now())}}:next}),[update]);
+  const saveTrainingPlan = useCallback((plan: Plan, edited = false)=>update(prev=>edited?adoptPlan(prev,plan,Date.now()):savePlan(prev,plan)),[update]);
   const selectPlan = useCallback((id: string|null)=>update(prev=>activatePlan(prev,id)),[update]);
   const updateInventory = useCallback((inventory: Inventory)=>update(prev=>({...prev,inventory:{...prev.inventory,...inventory}})),[update]);
   const saveCoachProfile=useCallback((profile:CoachProfile, plan?:Plan)=>update(prev=>{const next={...prev,coachProfile:normalizeCoach(profile)};return plan?savePlan(next,plan):next}),[update]);
-  return { sync: { ...sync, now: () => void runSync(), connect }, saveCoachProfile, saveTrainingPlan, selectPlan, updateInventory, state, ready, loaded: readOk.current, saveStatus, retry, logSet, startSession, closeSession, reopenSession, swapExercise, markExported, replace };
+  return { sync: { ...sync, now: () => void runSync(), connect }, saveCoachProfile, saveTrainingPlan, selectPlan, updateInventory, state, ready, loaded: readOk.current, saveStatus, retry, logSet, startSession, closeSession, reopenSession, swapExercise, apply: update, markExported, replace };
 }

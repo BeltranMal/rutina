@@ -4,7 +4,7 @@ import { addDays, bestSets, localDay, monday, trainedDates, weekdaysOf, weeklyVo
 import { catalogById } from "./planner.ts";
 import { currentPlan } from "./state.ts";
 import type { Store } from "./store.ts";
-import { kgText, parseNumber, shortDate } from "./ui.tsx";
+import { kgText, parseNumber, setText, shortDate } from "./ui.tsx";
 
 const WEEKS = 8;
 
@@ -14,7 +14,7 @@ export function ProgressView({ store, index, now }: { store: Store; index: Histo
   const exercises = [...index].flatMap(([id, all]) => {
     const ex = catalogById(id);
     const records = all.filter((r) => gym === null || r.gym === null || r.gym === gym);
-    return ex && records.length ? [{ ex, best: bestSets(records), last: records[0].order }] : [];
+    return ex && records.length ? [{ ex, best: bestSets(ex, records), last: records[0].order }] : [];
   }).sort((a, b) => b.last - a.last);
   const volume = weeklyVolume(state, now).filter((v) => v.planned > 0 || v.done > 0);
   const scale = Math.max(12, ...volume.map((v) => Math.max(v.planned, v.done)));
@@ -30,9 +30,9 @@ export function ProgressView({ store, index, now }: { store: Store; index: Histo
         const change = Math.round((100 * (last.max - first.max)) / (first.max || 1));
         return (
           <li key={ex.id}>
-            <div><strong>{ex.name}</strong><small>{best.length > 1 && (first.kg !== last.kg || first.reps !== last.reps) ? `Empezaste con ${kgText(first.kg)} kg × ${first.reps}` : "Tu primera marca"}</small></div>
+            <div><strong>{ex.name}</strong><small>{best.length > 1 && (first.kg !== last.kg || first.reps !== last.reps) ? `Empezaste con ${setText(ex, first.kg, first.reps)}` : "Tu primera marca"}</small></div>
             <Spark points={best.slice(-12)} />
-            <p><b>{kgText(last.kg)} kg × {last.reps}</b>{best.length > 1 && first.max > 0 && change !== 0 ? <span class={change > 0 ? "up" : ""}>{change > 0 ? "+" : "−"}{Math.abs(change)} % de fuerza</span> : null}</p>
+            <p><b>{setText(ex, last.kg, last.reps)}</b>{best.length > 1 && first.max > 0 && change !== 0 && !ex.body ? <span class={change > 0 ? "up" : ""}>{change > 0 ? "+" : "−"}{Math.abs(change)} % de fuerza</span> : null}</p>
           </li>
         );
       })}</ul> : <p class="empty">Cuando registres tu primera sesión, acá vas a ver cuánto subís en cada ejercicio.</p>}
@@ -49,11 +49,12 @@ export function ProgressView({ store, index, now }: { store: Store; index: Histo
       <details class="how"><summary>Cómo decide la app cuándo subir</summary>
         <ol>
           <li>Buscás un peso con el que termines cada serie pudiendo hacer 1 a 3 más.</li>
-          <li>Mientras te sobre margen, sumás una repetición por sesión.</li>
+          <li>Mientras te sobre margen, sumás una repetición por sesión. La plancha suma segundos.</li>
           <li>Al llegar al tope del rango en todas las series, subís un salto de la máquina y volvés a menos repeticiones.</li>
-          <li>Si llegás al límite, repetís. Si te trabás tres sesiones, bajás cerca de 10 % y volvés a subir.</li>
+          <li>Si llegás al límite, repetís. Si te trabás tres sesiones, bajás cerca de 10 % y volvés a subir. Si se repite, te ofrece otro ejercicio o una serie más.</li>
           <li>Después de tres semanas sin hacer un ejercicio, arrancás más liviano.</li>
-          <li>Con un mes de constancia, te propone sumar una serie.</li>
+          <li>Con un mes de constancia, te propone una serie más en uno o dos músculos.</li>
+          <li>Si rendís menos en varios ejercicios, te ofrece una semana liviana. Cada ocho semanas revisan juntos qué funcionó.</li>
         </ol>
         <p>Subir repeticiones o subir peso da resultados parecidos (<a href="https://peerj.com/articles/14142/" target="_blank" rel="noreferrer">Plotkin 2022</a>), no hace falta llegar al fallo y el volumen semanal es lo que más pesa para ganar músculo (<a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC12965823/" target="_blank" rel="noreferrer">ACSM 2026</a>, <a href="https://doi.org/10.1007/s40279-025-02344-w" target="_blank" rel="noreferrer">Pelland 2026</a>). Los porcentajes y plazos exactos son criterio de la app.</p>
       </details>

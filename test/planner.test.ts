@@ -11,7 +11,7 @@ test("propuesta 3 días para ganar músculo incluye grupos principales y pesos s
  assert.equal(new Set(ids).size,ids.length);
  for(const d of p.days) {
    assert.ok(d.rows.length>=5);
-   for(const g of ["quad","ham","chest","back","shoulder"])assert.ok(d.rows.some(r=>groupFor(r.catalogId)===g));
+   for(const g of ["quad","ham","chest","back"])assert.ok(d.rows.some(r=>groupFor(r.catalogId)===g));
    assert.ok(estimateMinutes(d)<=60);
    assert.ok(planExercises(p,d.id).every(e=>e.start===0));
  }

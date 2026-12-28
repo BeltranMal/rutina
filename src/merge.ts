@@ -57,6 +57,7 @@ export function merge(base: State, mine: State, theirs: State): State {
     inventory: records(base.inventory, mine.inventory, theirs.inventory),
     swaps: records(base.swaps, mine.swaps, theirs.swaps),
     closed: records(base.closed, mine.closed, theirs.closed),
+    coach: records(base.coach, mine.coach, theirs.coach, (m, t) => (t > m ? t : m)),
     coachProfile: person(base.coachProfile, mine.coachProfile, theirs.coachProfile),
     lastExport: pick(base.lastExport, mine.lastExport, theirs.lastExport, (m, t) => ((t ?? "") > (m ?? "") ? t : m))
   });

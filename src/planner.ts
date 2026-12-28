@@ -8,7 +8,7 @@ export const GOALS: Record<Goal, string> = { muscle: "Ganar músculo", strength:
 export type GymId = string;
 export type Machine = { status: "confirmed" | "unavailable" | "candidate"; photo?: string; model?: string; /** Salto de peso real de la máquina, en kg. */ step?: number };
 export type Inventory = Record<string, Machine>;
-export type Settings = { goal: Goal; experience: Experience; days: number; minutes: number; gym: GymId; confirmedOnly: boolean; excluded?: string[]; /** 0 = domingo. */ weekdays?: number[] };
+export type Settings = { goal: Goal; experience: Experience; days: number; minutes: number; gym: GymId; confirmedOnly: boolean; excluded?: string[]; /** Zona a la que darle más series. */ focus?: Focus; /** 0 = domingo. */ weekdays?: number[] };
 export type Row = { id: string; catalogId: string; /** Solo en ejercicios creados por la persona. */ name?: string; sets: number; repMin: number; repMax: number; rest: number };
 export type PlanDay = { id: string; name: string; rows: Row[] };
 export type Plan = { id: string; name: string; settings: Settings; days: PlanDay[]; createdAt: string; mode: "generated" | "manual"; provisional: boolean };
@@ -34,14 +34,16 @@ export const CATALOG: Exercise[] = [...PROGRAM.exercises,
   free("peso-muerto-rumano","Peso muerto rumano","isquios",5,["isquios","gluteo"],["espalda-baja"],"Barra o mancuernas pegadas a los muslos, rodillas apenas flexionadas. Anotá el peso total.",["Llevá la cadera hacia atrás con la espalda firme.","Volvé cuando sientas el estiramiento atrás de las piernas."],"No redondees la espalda para bajar más."),
   free("press-banca","Press de banca con barra","press-pecho-maquina",5,["pecho"],["triceps","hombro-frontal"],"Ojos debajo de la barra, pies firmes. Anotá el peso total, con la barra.",["Bajá controlado hasta el pecho.","Empujá con los omóplatos juntos."],"No entrenes pesado sin seguros o alguien que te asista."),
   free("press-mancuernas","Press de pecho con mancuernas","press-pecho-maquina",2,["pecho"],["triceps","hombro-frontal"],"Banco plano, una mancuerna en cada mano. Anotá el peso de una.",["Bajá hasta la altura del pecho.","Empujá sin chocarlas arriba."],"No abras los codos en cruz."),
-  free("flexiones","Flexiones de brazos","press-pecho-maquina",2.5,["pecho"],["triceps","hombro-frontal","core"],"Manos algo más abiertas que los hombros. Anotá 0 kg si no agregás peso.",["Bajá con el cuerpo en una sola línea.","Empujá hasta estirar los brazos."],"No dejes caer la cadera."),
+  free("flexiones","Flexiones de brazos","press-pecho-maquina",2.5,["pecho"],["triceps","hombro-frontal","core"],"Manos algo más abiertas que los hombros. Dejá 0 kg si no agregás peso.",["Bajá con el cuerpo en una sola línea.","Empujá hasta estirar los brazos."],"No dejes caer la cadera."),
   free("dominadas","Dominadas","jalon",2.5,["dorsal"],["biceps","espalda-media"],"Colgate de la barra con los brazos estirados. Anotá solo el peso que agregues, o 0 kg.",["Llevá los codos hacia las costillas.","Bajá controlado hasta estirar."],"No uses impulso de piernas."),
   free("remo-mancuerna","Remo con mancuerna","remo-maquina",2,["espalda-media","dorsal"],["biceps"],"Una mano y una rodilla sobre el banco, espalda firme. Repeticiones por lado.",["Llevá el codo hacia la cadera.","Bajá sin girar el torso."],"No tires con el cuello ni con envión."),
   free("press-militar-mancuernas","Press de hombros con mancuernas","press-hombro-maquina",2,["hombro-frontal"],["triceps","hombro-lateral"],"Sentado con respaldo, mancuernas a la altura de los hombros. Anotá el peso de una.",["Empujá hacia arriba sin arquear la espalda.","Bajá controlado."],"No fuerces si te molesta el hombro."),
   free("laterales-mancuernas","Vuelos laterales con mancuernas","laterales-maquina",1,["hombro-lateral"],[],"De pie, codos apenas flexionados. Anotá el peso de una.",["Subí hasta la altura de los hombros.","Bajá lento."],"No te balancees para subir."),
   free("curl-mancuernas","Curl de bíceps con mancuernas","curl-predicador",1,["biceps"],[],"De pie o sentado, codos al costado del cuerpo. Anotá el peso de una.",["Subí sin mover los codos.","Bajá hasta estirar."],"No lleves la espalda hacia atrás."),
-  free("plancha","Plancha","crunch-maquina",2.5,["core"],[],"Antebrazos y puntas de pie apoyados. Anotá segundos en lugar de repeticiones y 0 kg.",["Mantené una línea de hombros a talones.","Respirá sin aflojar el abdomen."],"Cortá cuando se te caiga la cadera.")
+  free("plancha","Plancha","crunch-maquina",2.5,["core"],[],"Antebrazos y puntas de pie apoyados. Se cuenta en segundos.",["Mantené una línea de hombros a talones.","Respirá sin aflojar el abdomen."],"Cortá cuando se te caiga la cadera.")
 ];
+for (const id of ["flexiones", "dominadas", "plancha"]) CATALOG.find((e) => e.id === id)!.body = true;
+CATALOG.find((e) => e.id === "plancha")!.timed = true;
 // Ejercicios creados por la persona. El id lleva el músculo; el nombre viaja en
 // la fila del plan y se registra acá al leerlo.
 export const CUSTOM_KINDS = {
@@ -69,7 +71,7 @@ const groupIds = {
   glute: ["hip-thrust","abductora"],
   ham: ["femoral-sentado", "isquios"],
   chest: ["press-pecho-maquina", "pec-deck", "press-inclinado"],
-  back: ["remo-maquina", "jalon", "remo-polea", "pullover", "dominada-asistida"],
+  back: ["remo-maquina", "jalon", "remo-polea", "pullover"],
   shoulder: ["press-hombro-maquina", "laterales-maquina", "face-pull","pec-deck-inverso"],
   arm: ["triceps-polea", "curl-predicador", "martillo-polea"],
   calf: ["gemelos","gemelo-sentado"],
@@ -80,6 +82,45 @@ const freeGroups: Record<string, Group> = {
   "sentadilla-barra": "quad", "sentadilla-copa": "quad", estocadas: "quad", "peso-muerto-rumano": "ham", "press-banca": "chest", "press-mancuernas": "chest",
   flexiones: "chest", dominadas: "back", "remo-mancuerna": "back", "press-militar-mancuernas": "shoulder", "laterales-mancuernas": "shoulder", "curl-mancuernas": "arm", plancha: "core"
 };
+/** De una sola articulación: rango más alto y menos descanso, nunca 4 a 6 pesadas. */
+const ISOLATION = new Set(["extension-cuadriceps", "femoral-sentado", "isquios", "pec-deck", "pullover", "laterales-maquina", "laterales-mancuernas", "face-pull", "pec-deck-inverso"]);
+export const isIsolation = (id: string) => ISOLATION.has(id);
+
+export const MUSCLE_GROUPS: [string, string[]][] = [
+  ["Pecho", ["pecho"]],
+  ["Espalda", ["dorsal", "espalda-media", "espalda-baja"]],
+  ["Hombros", ["hombro-frontal", "hombro-lateral", "hombro-posterior"]],
+  ["Bíceps", ["biceps"]],
+  ["Tríceps", ["triceps"]],
+  ["Cuádriceps", ["cuadriceps"]],
+  ["Isquios", ["isquios"]],
+  ["Glúteos", ["gluteo"]],
+  ["Gemelos", ["gemelo"]],
+  ["Abdomen", ["core"]]
+];
+/** Serie directa cuenta 1; si el músculo solo ayuda, media (Pelland 2026). */
+export function setCredit(ex: Exercise, muscles: string[]): number {
+  return muscles.some((m) => ex.primary.includes(m)) ? 1 : muscles.some((m) => ex.secondary.includes(m)) ? 0.5 : 0;
+}
+export const FOCUS = {
+  pecho: ["Pecho", ["Pecho"], ["chest"]], espalda: ["Espalda", ["Espalda"], ["back"]], hombros: ["Hombros", ["Hombros"], ["shoulder"]],
+  brazos: ["Brazos", ["Bíceps", "Tríceps"], ["arm"]], piernas: ["Piernas", ["Cuádriceps", "Isquios"], ["quad", "ham"]], gluteos: ["Glúteos", ["Glúteos"], ["glute"]]
+} as const;
+export type Focus = keyof typeof FOCUS;
+export const focusMuscles = (s: Settings): readonly string[] => (s.focus ? FOCUS[s.focus][1] : []);
+export const BIG = ["Pecho", "Espalda", "Cuádriceps", "Isquios"];
+/** Series por semana a las que apunta la rutina. Los números son criterio de la app. */
+export function weeklyTarget(settings: Settings): Record<string, number> {
+  const more = settings.experience === "trained" && settings.goal !== "fitness";
+  return Object.fromEntries(MUSCLE_GROUPS.map(([name]) => {
+    const base = name === "Espalda" ? (more ? 12 : 8) : BIG.includes(name) ? (more ? 10 : 6) : name === "Hombros" || name === "Glúteos" ? (more ? 8 : 6) : more ? 6 : 4;
+    return [name, base + (focusMuscles(settings).includes(name) ? (more ? 4 : 2) : 0)];
+  }));
+}
+export function plannedVolume(plan: Plan): { name: string; sets: number }[] {
+  const list = allPlanExercises(plan);
+  return MUSCLE_GROUPS.map(([name, muscles]) => ({ name, sets: list.reduce((sum, ex) => sum + ex.sets * setCredit(ex, muscles), 0) }));
+}
 export const GROUP_LABEL: Record<Group, string> = { quad: "Piernas / cuádriceps", glute: "Glúteos", ham: "Isquiotibiales", chest: "Pecho", back: "Espalda", shoulder: "Hombros", arm: "Brazos", calf: "Gemelos", core: "Abdomen" };
 export function groupFor(id: string): Group {
   const kind = customKind(id);
@@ -97,46 +138,91 @@ export function available(settings: Settings, inventory: Inventory): string[] {
     return settings.confirmedOnly && !e.free ? status === "confirmed" : status !== "unavailable";
   }).map(e => e.id);
 }
+const MAJOR: Group[] = ["quad", "chest", "back", "ham", "shoulder"];
 export function rowFor(catalogId: string, id: string, settings: Settings): Row {
-  const major = ["quad","ham","chest","back","shoulder"].includes(groupFor(catalogId));
-  const strength = settings.goal === "strength" && major && settings.experience === "trained";
-  const fitness=settings.goal==="fitness";
+  const compound = MAJOR.includes(groupFor(catalogId)) && !isIsolation(catalogId);
+  const strength = settings.goal === "strength" && compound && settings.experience === "trained";
+  const fitness = settings.goal === "fitness";
   const sets = fitness || settings.experience === "starting" || settings.minutes <= 30 ? 2 : 3;
+  if (catalogById(catalogId)?.timed) return { id, catalogId, sets, repMin: 20, repMax: 45, rest: 90 };
   // Fuerza: 4–6 con 2 en reserva ronda el 80–85 % del máximo (ACSM 2026: ≥80 %).
-  return { id, catalogId, sets, repMin: strength ? 4 : fitness ? 10 : 8, repMax: strength ? 6 : fitness ? 15 : major ? 12 : 15, rest: strength?150:major ? 120 : 90 };
+  return { id, catalogId, sets, repMin: strength ? 4 : fitness ? 10 : 8, repMax: strength ? 6 : fitness ? 15 : compound ? 12 : 15, rest: strength ? 150 : compound ? 120 : 90 };
 }
-const pick = (arr: readonly string[], ids: Set<string>, i: number) => {
-  const eligible = arr.filter(x => ids.has(x));
-  return eligible.length ? eligible[i % eligible.length] : undefined;
-};
 
+/**
+ * Primero lo básico de cada día y después, serie por serie, lo que más falta para
+ * llegar al objetivo semanal de cada músculo, mientras entre en el tiempo.
+ */
 export function generatePlan(settings: Settings, inventory: Inventory, id: string, createdAt: string): Plan {
-  const eligible=available(settings,inventory);
-  // Conservar alternativas disponibles aunque no tengan foto; la preferencia
-  // por ilustraciones se aplica por grupo, no a todo el catálogo.
-  const ids = new Set(eligible);
-  const maxRows = settings.minutes <= 30 ? 4 : settings.minutes <= 45 ? 5 : settings.minutes <= 60 ? 7 : 8;
-  const days: PlanDay[] = [];
-  for (let i=0; i<settings.days; i++) {
-    // Tres días: cuerpo completo. Cuatro días: torso/piernas alternados, con abdomen.
-    const major: Group[] = settings.days === 4
-      ? i % 2 === 0 ? ["chest","back","shoulder","back","arm","arm","core"] : ["quad","ham","quad","calf","core","ham"]
-      : ["quad","chest","back","ham","shoulder", ...(["arm","calf","core","glute"] as Group[]).slice(i%4), ...(["arm","calf","core","glute"] as Group[]).slice(0,i%4)];
-    const selection: string[] = [];
-    for (const g of major) {
-      const req = groupIds[g].filter(e => !selection.includes(e));
-      const illustrated=req.filter(id=>catalogById(id)?.hasReference!==false && ids.has(id));
-      const candidate = pick(illustrated.length?illustrated:req, ids, i);
-      if (candidate) selection.push(candidate);
-      if (selection.length >= maxRows) break;
+  const ids = available(settings, inventory).filter((x) => !catalogById(x)!.free);
+  const targets = weeklyTarget(settings);
+  const focus = focusMuscles(settings);
+  const heavy = settings.goal === "strength" && settings.experience === "trained";
+  const split = settings.days === 4;
+  const first = (groups: Group[]) => { const own: readonly string[] = settings.focus ? FOCUS[settings.focus][2] : []; return [...groups].sort((a, b) => Number(own.includes(b)) - Number(own.includes(a))); };
+  const maxRows = settings.minutes <= 30 ? 5 : settings.minutes <= 45 ? 7 : settings.minutes <= 60 ? 8 : 9;
+  const illustrated = (x: string) => catalogById(x)?.hasReference !== false;
+  const days: PlanDay[] = Array.from({ length: settings.days }, (_, i) => ({ id: "dia-" + (i + 1), name: split ? (i % 2 === 0 ? "Torso" : "Piernas") : "Cuerpo completo " + (i + 1), rows: [] }));
+  const fits = (day: PlanDay, row: Row) => day.rows.length < maxRows && estimateMinutes({ ...day, rows: [...day.rows, row] }) <= settings.minutes;
+  const has = (day: PlanDay, x: string) => day.rows.some((r) => r.catalogId === x);
+  const allowed = (i: number): Group[] => !split ? [...MAJOR, "glute", "arm", "calf", "core"] : i % 2 === 0 ? ["chest", "back", "shoulder", "arm", "core"] : ["quad", "ham", "glute", "calf", "core"];
+
+  days.forEach((day, i) => {
+    const base: Group[] = !split ? ["quad", "chest", "back", "ham"] : i % 2 === 0 ? ["chest", "back", "shoulder"] : ["quad", "ham"];
+    const turn = split ? i >> 1 : i;
+    for (const g of first(base)) {
+      let options = ids.filter((x) => groupFor(x) === g);
+      const seen = options.filter(illustrated);
+      if (seen.length) options = seen;
+      const compound = options.filter((x) => !isIsolation(x));
+      if (heavy && compound.length) options = compound;
+      options = (groupIds[g] as readonly string[]).filter((x) => options.includes(x));
+      // Dos variantes por músculo y no más: se repiten lo suficiente para progresar.
+      const pick = options[turn % Math.min(2, options.length)];
+      if (!pick) continue;
+      const row = rowFor(pick, "", settings);
+      if (!day.rows.length || fits(day, row)) day.rows.push(row);
     }
-    const rows=selection.map((c,j)=>rowFor(c, `p-${id}-${i+1}-${j+1}`, settings));
-    // No prometer una sesión de 30/45 minutos que no entra ni en la estimación.
-    const day:PlanDay={id:"dia-"+(i+1),name:settings.days===4?i%2===0?"Torso":"Piernas":"Cuerpo completo "+(i+1),rows};
-    while(day.rows.length>1&&estimateMinutes(day)>settings.minutes)day.rows.pop();
-    days.push(day);
+  });
+
+  const planOf = (): Plan => ({ id, name: "", settings, days, createdAt, mode: "generated", provisional: false });
+  for (let guard = 0; guard < 40; guard++) {
+    const done = Object.fromEntries(plannedVolume(planOf()).map((v) => [v.name, v.sets]));
+    // Al menos la mitad tiene que ser trabajo directo, no solo ayuda de otro ejercicio.
+    const missing = Object.fromEntries(MUSCLE_GROUPS.map(([name, m]) => {
+      const direct = days.flatMap((d) => d.rows).reduce((n, r) => n + (setCredit(catalogById(r.catalogId)!, m) === 1 ? r.sets : 0), 0);
+      return [name, Math.max(0, targets[name] - done[name], targets[name] / 2 - direct)];
+    }));
+    const used = days.flatMap((d) => d.rows.map((r) => r.catalogId));
+    let best: { score: number; day: PlanDay; row: Row } | null = null;
+    days.forEach((day, i) => {
+      for (const x of ids) {
+        if (!allowed(i).includes(groupFor(x)) || has(day, x)) continue;
+        const ex = catalogById(x)!;
+        const row = rowFor(x, "", settings);
+        const direct = MUSCLE_GROUPS.filter(([, m]) => setCredit(ex, m) === 1);
+        // Tiene que faltarle de verdad a lo que trabaja directo: media ayuda no justifica una máquina más.
+        if (Math.max(...direct.map(([name]) => missing[name])) < row.sets / 2 || !fits(day, row)) continue;
+        let score = 0;
+        for (const [name, m] of MUSCLE_GROUPS) {
+          const adds = setCredit(ex, m) * row.sets, room = missing[name];
+          score += (focus.includes(name) ? 2.5 : BIG.includes(name) ? 1.5 : 1) * Math.min(adds, room) - 0.5 * Math.max(0, adds - room);
+        }
+        const fresh = direct.some(([, m]) => !day.rows.some((r) => setCredit(catalogById(r.catalogId)!, m) === 1));
+        score += 3 * Math.max(...direct.map(([name]) => missing[name] / targets[name])) + (fresh ? 1 : 0) + (illustrated(x) ? 2 : 0) + (used.includes(x) ? 0 : 0.5)
+          // Los empujes ya ayudan al hombro de adelante y los remos al de atrás; al costado, nada.
+          + (ex.primary.includes("hombro-lateral") && !used.includes(x) ? 4 : 0)
+          + (settings.focus && (FOCUS[settings.focus][2] as readonly string[]).includes(groupFor(x)) ? 4 : 0) - day.rows.length * 0.3;
+        if (!best || score > best.score + 1e-9) best = { score, day, row };
+      }
+    });
+    if (!best) break;
+    const { day, row } = best as { day: PlanDay; row: Row };
+    day.rows.push(row);
   }
-  return {id,name:GOALS[settings.goal]+", "+settings.days+" días",settings,days,createdAt,mode:"generated",provisional:days.some(d=>d.rows.some(r=>getMachine(inventory,settings.gym,r.catalogId)?.status!=="confirmed"))};
+  const rank = (r: Row) => { const g = groupFor(r.catalogId); return MAJOR.includes(g) ? 0 : g === "core" ? 2 : 1; };
+  days.forEach((day, i) => { day.rows = [...day.rows].sort((a, b) => rank(a) - rank(b)).map((r, j) => ({ ...r, id: `p-${id}-${i + 1}-${j + 1}` })); });
+  return { ...planOf(), name: GOALS[settings.goal] + ", " + settings.days + " días", provisional: days.some((d) => d.rows.some((r) => getMachine(inventory, settings.gym, r.catalogId)?.status !== "confirmed")) };
 }
 
 // Convertir cada fila en ejercicio de sesión con ID propio, manteniendo la ilustración original.
@@ -177,6 +263,7 @@ export function normalizeSettings(raw: unknown): Settings {
     minutes:[30,45,60,75].includes(Number(s.minutes))?Number(s.minutes):60,
     gym:isGym(s.gym)?s.gym:DEFAULT_SETTINGS.gym,
     confirmedOnly:s.confirmedOnly===true,
+    ...(typeof s.focus==="string"&&Object.hasOwn(FOCUS,s.focus)?{focus:s.focus}:{}),
     ...(Array.isArray(s.excluded)?{excluded:[...new Set(s.excluded.filter(id=>typeof id==="string"&&CATALOG.some(e=>e.id===id)))]}: {}),
     ...(weekdays(s.weekdays)?{weekdays:weekdays(s.weekdays)}: {})
   };
@@ -193,8 +280,11 @@ export function normalizePlan(raw: unknown): Plan | null {
       const own=registerCustom(r.catalogId,r.name);
       if(!own&&!catalogById(r.catalogId))return [];
       seen.add(r.id);
-      const lo=n(r.repMin,1,30,8);
-      return [{id:r.id,catalogId:r.catalogId,...(own?{name:own.name}:{}),sets:n(r.sets,1,6,2),repMin:lo,repMax:n(r.repMax,lo,30,12),rest:n(r.rest,30,300,120)}];
+      const timed=!own&&catalogById(r.catalogId)?.timed===true, top=timed?180:30;
+      // Antes la plancha se guardaba con un rango de repeticiones.
+      const old=timed&&n(r.repMax,1,top,45)<20;
+      const lo=old?20:n(r.repMin,1,top,8);
+      return [{id:r.id,catalogId:r.catalogId,...(own?{name:own.name}:{}),sets:n(r.sets,1,6,2),repMin:lo,repMax:old?45:n(r.repMax,lo,top,12),rest:n(r.rest,30,300,120)}];
     });
     return [{id:"dia-"+(i+1),name:String(d.name??"Entrenamiento").slice(0,80),rows}];
   });

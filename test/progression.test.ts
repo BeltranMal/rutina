@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { exerciseById } from "../src/program.ts";
-import { lower, nextSet, repsAt, target, warmup, type Session } from "../src/progression.ts";
+import { lower, nextSet, repsAt, restAfter, target, warmup, type Session } from "../src/progression.ts";
 
 const ex = { ...exerciseById("prensa")!, sets: 2, repMin: 8, repMax: 12, inc: 5, start: 0 };
 const NOW = Date.parse("2026-12-28T12:00:00Z");
@@ -46,8 +46,9 @@ test("si el salto es grande para el peso, suma repeticiones antes de saltar", ()
   assert.equal(target(big, [s([12, 12], 30)], NOW).kg, 30);
   // Con un salto real más chico, el mismo registro ya alcanza.
   assert.equal(target(big, [s([12, 12], 30)], NOW, 2.5).kg, 32.5);
-  // Y hay un techo: no pide repeticiones sin fin.
+  // Con el doble de peso por delante y sin que sobre, no manda a probar.
   assert.equal(target(big, [s([20, 20], 10)], NOW).reps, 20);
+  assert.equal(target(big, [s([20, 20], 10)], NOW).kg, 10);
 });
 
 test("no llegar al mínimo: primero repite, la segunda vez baja", () => {
@@ -119,4 +120,52 @@ test("vuelta de una pausa con el peso mínimo no promete bajar", () => {
   const t = go(s([12, 12], 5, 2, 30));
   assert.deepEqual([t.kg, t.reps], [5, 8]);
   assert.doesNotMatch(t.why, /liviano/);
+});
+
+test("un salto grande no traba: se prueba, se consolida o se vuelve", () => {
+  const t1 = go(s([16, 16], 10));
+  assert.deepEqual([t1.kind, t1.kg, t1.reps, t1.floor], ["load", 15, 4, 4]);
+  // En la sesión, 4 al límite no manda a bajar.
+  assert.equal(nextSet(ex, t1, { reps: [4, 0], kg: [15, 15], rir: [0, null] }).kg, 15);
+  assert.deepEqual([go(s([5, 5], 15), s([16, 16], 10, 2, 6)).kg, go(s([5, 5], 15), s([16, 16], 10, 2, 6)).reps], [15, 6]);
+  const back = go(s([3, 3], 15, 0), s([16, 16], 10, 2, 6));
+  assert.deepEqual([back.kind, back.kg], ["lighter", 10]);
+  // Después de fallar no insiste enseguida.
+  assert.equal(go(s([17, 17], 10), s([3, 3], 15, 0, 6), s([16, 16], 10, 2, 9)).kg, 10);
+  assert.equal(go(s([20, 20], 10), s([3, 3], 15, 0, 6), s([16, 16], 10, 2, 9)).kg, 15);
+});
+
+test("marcando siempre fácil, ningún peso ni salto queda trabado", () => {
+  for (const inc of [1, 2, 2.5, 5, 10, 15, 20]) for (let kg = inc; kg <= 60; kg += inc) {
+    let reps = 8, moved = false;
+    for (let i = 0; i < 20 && !moved; i++) { const t = target(ex, [s([reps, reps], kg, 4)], NOW, inc); moved = (t.kg ?? 0) > kg; reps = t.reps; }
+    assert.ok(moved, `${kg} + ${inc}`);
+  }
+});
+
+test("mejorar en el medio, mezclar pesos o ir con margen no es estar trabado", () => {
+  assert.notEqual(go(s([9, 9], 100, 0), s([10, 10], 100, 2, 6), s([9, 9], 100, 2, 9)).kind, "lighter");
+  assert.notEqual(go(s([9, 9], 100, 0), s([9, 9], [105, 100], 2, 6), s([9, 9], 100, 2, 9)).kind, "lighter");
+  assert.notEqual(go(s([9, 9], 100, 0), s([9, 9], 100, 4, 6), s([9, 9], 100, 2, 9)).kind, "lighter");
+});
+
+test("al límite: más descanso y nunca más repeticiones que las que salieron", () => {
+  const plan = go(s([10, 10], 100));
+  const n = nextSet(ex, plan, { reps: [9, 0], kg: [100, 100], rir: [0, null] });
+  assert.deepEqual([n.kg, n.reps], [100, 9]);
+  assert.match(n.note!, /30 segundos más/);
+  assert.deepEqual([restAfter({ ...ex, rest: 120 }, 0), restAfter({ ...ex, rest: 170 }, 0), restAfter({ ...ex, rest: 240 }, 0), restAfter({ ...ex, rest: 120 }, 2)], [150, 180, 240, 120]);
+});
+
+test("con el propio cuerpo 0 kg es un peso y también progresa", () => {
+  const own = { ...ex, body: true, inc: 2.5 };
+  assert.deepEqual([target(own, [], NOW).kind, target(own, [], NOW).kg], ["first", 0]);
+  assert.deepEqual([target(own, [s([8, 8], 0)], NOW).kg, target(own, [s([8, 8], 0)], NOW).reps], [0, 9]);
+  assert.equal(target(own, [s([12, 12], 0)], NOW).kg, 2.5);
+  assert.equal(target(own, [s([6, 6], 0, 0)], NOW).kg, 0);
+  const plank = { ...own, timed: true, repMin: 20, repMax: 45 };
+  assert.equal(target(plank, [s([30, 30], 0)], NOW).reps, 35);
+  assert.equal(target(plank, [s([45, 45], 0)], NOW).kind, "repeat");
+  assert.deepEqual([target(plank, [s([20, 30], 0)], NOW).kind, target(plank, [s([20, 30], 0)], NOW).reps], ["repeat", 30]);
+  assert.equal(nextSet(plank, target(plank, [], NOW), { reps: [30, 0], kg: [0, 0], rir: [4, null] }).reps, 40);
 });

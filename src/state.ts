@@ -28,9 +28,11 @@ export type State = {
   swaps: Record<string, string>;
   /** Sesiones dadas por terminadas: "plan/wN/día" → ISO. */
   closed: Record<string, string>;
+  /** Marcas del entrenador → ISO: molestias, semanas livianas, consejos ya respondidos. */
+  coach: Record<string, string>;
 };
 
-export const EMPTY: State = { week: 1, log: {}, weights: {}, lastExport: null, plans: {}, activePlan: null, planWeeks: {}, inventory: {}, coachProfile:null, swaps: {}, closed: {} };
+export const EMPTY: State = { week: 1, log: {}, weights: {}, lastExport: null, plans: {}, activePlan: null, planWeeks: {}, inventory: {}, coachProfile:null, swaps: {}, closed: {}, coach: {} };
 
 export function clampWeek(v: unknown): number {
   const n = Math.floor(Number(v));
@@ -120,11 +122,14 @@ export function sanitize(raw: unknown): State {
   const closed: Record<string, string> = {};
   for (const [key, at] of Object.entries(src.closed ?? {})) if (/^[\w-]+\/w\d+\/[\w-]+$/.test(key) && isDate(at)) closed[key] = at;
 
+  const coach: Record<string, string> = {};
+  for (const [key, at] of Object.entries(src.coach ?? {})) if (/^[a-z]+(:[\w:.-]{1,140})?$/.test(key) && isDate(at)) coach[key] = at;
+
   const lastExport = typeof src.lastExport === "string" && !Number.isNaN(Date.parse(src.lastExport))
     ? src.lastExport
     : null;
 
-  return { week: clampWeek(src.week), log, weights, lastExport, plans, activePlan, planWeeks, inventory, coachProfile:normalizeCoach(src.coachProfile), swaps, closed };
+  return { week: clampWeek(src.week), log, weights, lastExport, plans, activePlan, planWeeks, inventory, coachProfile:normalizeCoach(src.coachProfile), swaps, closed, coach };
 }
 
 /* ------------------------------------------------------------------ */

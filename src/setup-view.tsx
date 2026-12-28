@@ -1,7 +1,7 @@
 import { useState } from "preact/hooks";
 import { activeWeight, blankProfile, localDate, normalizeCoach, recordBodyWeight, type CoachProfile } from "./coach-profile.ts";
 import { defaultWeekdays } from "./history.ts";
-import { CATALOG, DEFAULT_SETTINGS, GOALS, generatePlan, type Goal, type Plan, type Settings } from "./planner.ts";
+import { CATALOG, DEFAULT_SETTINGS, FOCUS, GOALS, type Focus, generatePlan, type Goal, type Plan, type Settings } from "./planner.ts";
 import { currentPlan, type State } from "./state.ts";
 import { DAY_LETTERS, GymSelect, Icon, dayName, parseNumber } from "./ui.tsx";
 
@@ -60,6 +60,9 @@ export function SetupView({ state, onSave, onCancel }: { state: State; onSave: (
         <Options label="Objetivo" value={settings.goal} onPick={(v) => set("goal", v)} options={(Object.keys(GOALS) as Goal[]).map((id) => [id, GOALS[id], GOAL_HELP[id]])} />
         <h2>¿Cómo venís entrenando?</h2>
         <Options label="Experiencia" value={settings.experience} onPick={(v) => set("experience", v)} options={[["starting", "Empiezo o vuelvo después de un tiempo", "Dos series por ejercicio. En un mes sumamos."], ["trained", "Entreno seguido hace meses", "Tres series por ejercicio."]]} />
+        <label class="field">¿Querés darle más a alguna zona?
+          <select value={settings.focus ?? ""} onChange={(e) => set("focus", (e.currentTarget.value || undefined) as Focus | undefined)}><option value="">No, parejo</option>{Object.entries(FOCUS).map(([id, [label]]) => <option key={id} value={id}>{label}</option>)}</select>
+        </label>
       </> : step === 1 ? <>
         <h1>¿Cuándo entrenás?</h1>
         <div class="weekday-picker" role="group" aria-label="Días de entrenamiento">{WEEK_ORDER.map((d) => <button key={d} type="button" aria-pressed={weekdays.includes(d)} aria-label={dayName(d)} onClick={() => toggleDay(d)}>{DAY_LETTERS[d]}</button>)}</div>

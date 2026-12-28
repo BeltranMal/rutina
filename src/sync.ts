@@ -4,7 +4,7 @@ import type { Profile } from "./store.ts";
 import type { State } from "./state.ts";
 
 /** Subirla si un cliente viejo perdería datos al leer el estado nuevo. */
-export const STATE_VERSION = 1;
+export const STATE_VERSION = 2;
 export type SyncStatus = "off" | "saving" | "saved" | "offline" | "outdated";
 /** Lo último en que coincidieron este dispositivo y el servidor. */
 export type SyncBase = { id: string; rev: number; base: State };

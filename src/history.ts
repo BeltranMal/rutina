@@ -1,9 +1,9 @@
 // Lecturas derivadas del registro: historial por ejercicio, qué toca hoy,
 // constancia y volumen semanal. Puro, sin DOM.
 import { PROGRAM, slotKey, type Exercise } from "./program.ts";
-import { catalogIdOf, catalogById, clonePlan, estimateMinutes, getMachine, groupFor, planDays, planExercises, type GymId, type Plan } from "./planner.ts";
-import { currentPlan, type SetEntry, type State } from "./state.ts";
-import { estimatedMax, target, workOf, type Session, type Target } from "./progression.ts";
+import { catalogIdOf, catalogById, getMachine, MUSCLE_GROUPS, planDays, planExercises, setCredit, type GymId, type Plan } from "./planner.ts";
+import { currentPlan, savePlan, type SetEntry, type State } from "./state.ts";
+import { lower, strength, target, workOf, type Session, type Target } from "./progression.ts";
 
 const DAY = 86_400_000;
 export const localDay = (d: Date | number | string) => new Date(d).toLocaleDateString("sv-SE");
@@ -58,16 +58,33 @@ export function previousSessions(index: HistoryIndex, catalogId: string, gym: Gy
   return list.filter((r) => r.slot !== slot && (!current || r.order < current.order));
 }
 
+/* ---- Marcas del entrenador ---- */
+
+export const LIGHT_DAYS = 7;
+/** ¿Esa fecha cae en una semana liviana? El minuto cubre el reloj de la pantalla, que va atrasado. Esas sesiones no cuentan para progresar. */
+export function isLight(state: State, at: number): boolean {
+  return Object.entries(state.coach).some(([k, v]) => k.startsWith("liviana:") && at >= Date.parse(v) - 60_000 && at < Date.parse(v) + LIGHT_DAYS * DAY);
+}
+export const skipped = (state: State, slot: string) => Object.hasOwn(state.coach, "salteo:" + slot);
+export const painAt = (state: State, catalogId: string): number | null => {
+  const at = state.coach["dolor:" + catalogId];
+  return at ? Date.parse(at) : null;
+};
+/** Las sesiones que sirven para decidir, la más nueva primero. */
+export const usable = (state: State, records: Record_[]) => records.filter((r) => !r.at || !isLight(state, Date.parse(r.at)));
+
 /* ---- Sesiones ---- */
 
 /** Ejercicios de un día, con los reemplazos hechos solo para esa sesión. */
-export function sessionExercises(state: State, week: number, day: string): Exercise[] {
+export function sessionExercises(state: State, week: number, day: string, now = Date.now()): Exercise[] {
   return planExercises(currentPlan(state), day).map((ex) => {
-    const swap = state.swaps[slotKey(week, ex.id)];
+    const slot = slotKey(week, ex.id);
+    const swap = state.swaps[slot];
     const other = swap ? catalogById(swap) : undefined;
-    return other
-      ? { ...other, id: ex.id, catalogId: other.id, day: ex.day, sets: ex.sets, repMin: ex.repMin, repMax: ex.repMax, rest: ex.rest, start: 0 }
-      : ex;
+    // En semana liviana, la mitad de las series; nunca menos de las ya hechas.
+    const sets = isLight(state, now) ? Math.min(ex.sets, Math.max(Math.ceil(ex.sets / 2), state.log[slot]?.reps.reduce((n, r, i) => (r > 0 ? i + 1 : n), 0) ?? 0)) : ex.sets;
+    const range = !!other?.timed === !!ex.timed ? { repMin: ex.repMin, repMax: ex.repMax } : other?.timed ? { repMin: 20, repMax: 45 } : { repMin: 8, repMax: 15 };
+    return other ? { ...other, id: ex.id, catalogId: other.id, day: ex.day, sets, ...range, rest: ex.rest, start: 0 } : { ...ex, sets };
   });
 }
 
@@ -76,10 +93,10 @@ const setsDone = (entry: SetEntry | undefined) => entry?.reps.filter((r) => r > 
 export type DayStatus = "pending" | "active" | "closed";
 export function dayStatus(state: State, week: number, day: string, now: number): { status: DayStatus; date: string | null; done: number; total: number } {
   const plan = currentPlan(state);
-  const list = planExercises(plan, day);
+  const list = sessionExercises(state, week, day, now);
   const entries = list.map((ex) => state.log[slotKey(week, ex.id)]);
   const done = entries.reduce((sum, e) => sum + setsDone(e), 0);
-  const total = list.reduce((sum, ex) => sum + ex.sets, 0);
+  const total = list.reduce((sum, ex, i) => sum + (skipped(state, slotKey(week, ex.id)) ? setsDone(entries[i]) : ex.sets), 0);
   const dates = entries.flatMap((e) => (e?.at ? [e.at] : [])).sort();
   const closed = state.closed[closedKey(plan, week, day)];
   const date = closed ?? dates.at(-1) ?? null;
@@ -128,7 +145,27 @@ export function today(state: State, now: number): Today {
 
 export function targetFor(state: State, index: HistoryIndex, ex: Exercise, week: number, now: number): Target {
   const gym = currentPlan(state)?.settings.gym ?? null;
-  return target(ex, previousSessions(index, catalogIdOf(ex), gym, slotKey(week, ex.id)), now, stepFor(state, ex));
+  return decide(state, ex, usable(state, previousSessions(index, catalogIdOf(ex), gym, slotKey(week, ex.id))), now);
+}
+/** Lo que tocaría la próxima vez, contando la sesión recién hecha. */
+export function upcoming(state: State, index: HistoryIndex, ex: Exercise, week: number, now: number): Target | null {
+  const slot = slotKey(week, ex.id), entry = state.log[slot];
+  if (!entry || isLight(state, now)) return null;
+  const gym = currentPlan(state)?.settings.gym ?? null;
+  return decide(state, ex, [{ entry, at: entry.at ?? null }, ...usable(state, previousSessions(index, catalogIdOf(ex), gym, slot))], now);
+}
+function decide(state: State, ex: Exercise, sessions: Session[], now: number): Target {
+  const step = stepFor(state, ex);
+  const t = target(ex, sessions, now, step);
+  if (t.kg === null || !sessions.length) return t;
+  const last = t.kg - t.delta;
+  const pain = painAt(state, catalogIdOf(ex));
+  if (pain !== null && pain >= Date.parse(sessions[0].at ?? "") - 6 * 3_600_000 && now - pain < 60 * DAY) {
+    const kg = Math.min(t.kg, lower(last, step, 0.2, ex.body));
+    return { kind: "care", kg, reps: ex.repMin, delta: kg - last, short: "Con cuidado", why: "La última vez te molestó. Arrancá liviano y con un recorrido cómodo. Si vuelve a doler, cambialo." };
+  }
+  if (isLight(state, now)) return { kind: "light", kg: last, reps: ex.repMin, delta: 0, short: "Semana liviana", why: "Mitad de series y sin llegar cerca del límite. La semana que viene retomás donde estabas." };
+  return t;
 }
 export function stepFor(state: State, ex: Exercise): number {
   const plan = currentPlan(state);
@@ -143,22 +180,6 @@ export function trainedDates(state: State): Set<string> {
 
 /* ---- Volumen semanal por músculo ---- */
 
-export const MUSCLE_GROUPS: [string, string[]][] = [
-  ["Pecho", ["pecho"]],
-  ["Espalda", ["dorsal", "espalda-media", "espalda-baja"]],
-  ["Hombros", ["hombro-frontal", "hombro-lateral", "hombro-posterior"]],
-  ["Bíceps", ["biceps"]],
-  ["Tríceps", ["triceps"]],
-  ["Cuádriceps", ["cuadriceps"]],
-  ["Isquios", ["isquios"]],
-  ["Glúteos", ["gluteo"]],
-  ["Gemelos", ["gemelo"]],
-  ["Abdomen", ["core"]]
-];
-/** Serie directa cuenta 1; si el músculo solo ayuda, media (Pelland 2026). */
-export function setCredit(ex: Exercise, muscles: string[]): number {
-  return muscles.some((m) => ex.primary.includes(m)) ? 1 : muscles.some((m) => ex.secondary.includes(m)) ? 0.5 : 0;
-}
 export function weeklyVolume(state: State, now: number): { name: string; done: number; planned: number }[] {
   const plan = currentPlan(state);
   const planned = planDays(plan).flatMap((d) => planExercises(plan, d.id));
@@ -176,41 +197,13 @@ export function weeklyVolume(state: State, now: number): { name: string; done: n
   }));
 }
 
-/**
- * Con cuatro semanas de constancia, la palanca que queda es el volumen: una serie
- * más en los ejercicios principales, solo donde entra en el tiempo elegido.
- */
-export function volumeUpgrade(state: State, now: number, id: string): Plan | null {
-  const plan = currentPlan(state);
-  if (!plan) return null;
-  const ids = new Set(plan.days.flatMap((d) => d.rows.map((r) => r.id)));
-  const dates = new Set<string>();
-  let first = Infinity;
-  for (const [slot, entry] of Object.entries(state.log)) {
-    if (!entry.at || !ids.has(slot.split(":")[1])) continue;
-    const at = Date.parse(entry.at);
-    first = Math.min(first, at);
-    if (now - at <= 28 * DAY) dates.add(localDay(at));
-  }
-  if (now - first < 27 * DAY || dates.size < plan.days.length * 4 * 0.75) return null;
-  const next = clonePlan(plan, id, new Date(now).toISOString());
-  let added = 0;
-  for (const day of next.days) for (const row of day.rows) {
-    if (row.sets !== 2 || !["quad", "ham", "chest", "back", "shoulder"].includes(groupFor(row.catalogId))) continue;
-    row.sets = 3;
-    if (estimateMinutes(day) > plan.settings.minutes) row.sets = 2;
-    else added++;
-  }
-  return added ? next : null;
-}
-
 /* ---- Progreso por ejercicio ---- */
 
 export type Best = { at: string | null; kg: number; reps: number; max: number };
-export function bestSets(records: Record_[]): Best[] {
+export function bestSets(ex: Exercise, records: Record_[]): Best[] {
   return [...records].reverse().map((r) => {
-    const top = workOf(r.entry).reduce((a, b) => (estimatedMax(b.kg, b.reps) > estimatedMax(a.kg, a.reps) ? b : a));
-    return { at: r.at, kg: top.kg, reps: top.reps, max: estimatedMax(top.kg, top.reps) };
+    const top = workOf(r.entry).reduce((a, b) => (strength(ex, b.kg, b.reps) > strength(ex, a.kg, a.reps) ? b : a));
+    return { at: r.at, kg: top.kg, reps: top.reps, max: strength(ex, top.kg, top.reps) };
   });
 }
 
@@ -227,4 +220,10 @@ export function carryClosed(state: State, plan: Plan, now: number): Record<strin
     if (s.status === "closed") out[closedKey(plan, 1, "dia-" + (i + 1))] = state.closed[closedKey(old, state.week, d.id)] ?? new Date(now).toISOString();
   });
   return Object.keys(out).length === plan.days.length ? {} : out;
+}
+
+/** Guarda una versión nueva de la rutina activa sin perder lo ya entrenado esta semana. */
+export function adoptPlan(state: State, plan: Plan, now: number): State {
+  const next = savePlan(state, plan);
+  return next === state ? state : { ...next, closed: { ...next.closed, ...carryClosed(state, plan, now) } };
 }

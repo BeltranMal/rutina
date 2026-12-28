@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { carryClosed, closedKey, dayStatus, indexHistory, previousSessions, targetFor, today, volumeUpgrade, weeklyVolume, sessionExercises } from "../src/history.ts";
+import { carryClosed, closedKey, dayStatus, indexHistory, previousSessions, targetFor, today, weeklyVolume, sessionExercises } from "../src/history.ts";
 import { DEFAULT_SETTINGS, clonePlan, generatePlan, type Plan } from "../src/planner.ts";
 import { slotKey } from "../src/program.ts";
 import { fromBackup, sanitize, savePlan, toBackup, type State } from "../src/state.ts";
@@ -100,13 +100,4 @@ test("volumen semanal: directa vale 1, indirecta media, y solo esta semana", () 
   press.log[slotKey(2, row.id)] = { reps: [10, 10], kg: [30, 30], at: new Date(NOW - 7 * DAY).toISOString() };
   const v = Object.fromEntries(weeklyVolume(press, NOW).map((x) => [x.name, x.done]));
   assert.equal(v.Pecho, 2); assert.equal(v["Tríceps"], 1); assert.equal(v["Cuádriceps"], 0);
-});
-
-test("propone más volumen solo con un mes de constancia y sin pasarse del tiempo", () => {
-  let s = base;
-  assert.equal(volumeUpgrade(s, NOW, "mas"), null);
-  for (let w = 0; w < 4; w++) for (let d = 0; d < 3; d++) s = train(s, w + 1, d, NOW - (28 - 7 * w - 2 * d) * DAY);
-  const up = volumeUpgrade(s, NOW, "mas")!;
-  assert.ok(up.days[0].rows.some((r) => r.sets === 3));
-  assert.equal(volumeUpgrade(s, NOW + 60 * DAY, "mas"), null);
 });

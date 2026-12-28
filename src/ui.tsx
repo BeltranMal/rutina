@@ -24,6 +24,11 @@ export function Icon({ name, size = 24 }: { name: keyof typeof PATHS; size?: num
 }
 
 export const kgText = (kg: number) => String(Math.round(kg * 10) / 10).replace(".", ",");
+/** "50 kg × 10", "12 reps" con el propio cuerpo, "40 s" si es por tiempo. */
+export function setText(ex: Exercise, kg: number, reps: number): string {
+  const amount = ex.timed ? `${reps} s` : ex.body && !kg ? `${reps} reps` : String(reps);
+  return ex.body && !kg ? amount : `${kgText(kg)} kg × ${amount}`;
+}
 export const parseNumber = (s: string) => Number(s.trim().replace(",", "."));
 
 const DAY_NAMES = ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"];
@@ -45,7 +50,7 @@ export function Thumb({ ex, inventory, plan }: { ex: Exercise; inventory: Invent
 
 /** Las dos posiciones del movimiento, lado a lado. */
 export function Positions({ ex }: { ex: Exercise }) {
-  if (ex.hasReference === false) return <p class="no-photo">Sin foto de referencia para esta máquina. Tocá "Técnica" para ver cómo se usa.</p>;
+  if (ex.hasReference === false) return <p class="no-photo">Sin foto de este ejercicio. Tocá "Técnica" para ver cómo se usa.</p>;
   return (
     <div class="positions">
       {[0, 1].map((n) => <img key={n} src={refUrl(catalogIdOf(ex), n)} alt={`${ex.name}: ${ex.labels[n]}`} width={320} height={240} />)}
