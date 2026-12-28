@@ -1,5 +1,5 @@
 // Personal information and training preferences stay inside each local profile.
-import { CATALOG, DEFAULT_SETTINGS, normalizeSettings, type Settings } from "./planner.ts";
+import { DEFAULT_SETTINGS, normalizeSettings, type Settings } from "./planner.ts";
 export type CoachProfile = {
   name: string; age: number|null; height: number|null;
   bodyWeights: { date: string; kg: number }[];
@@ -21,10 +21,4 @@ export function recordBodyWeight(p:CoachProfile,kg:number,date:string):CoachProf
   return normalizeCoach({...p,bodyWeights:[...p.bodyWeights,{date,kg}]})??p;
 }
 export function localDate(){return new Date().toLocaleDateString("sv-SE");}
-export function profileSettings(p:CoachProfile):Settings {
-  // Age alone is not a strength estimate. A conservative starting prescription
-  // for older beginners; weight never determines the kilos on a machine.
-  return {...p.settings, ...((p.age!==null && p.age>=65 && p.settings.experience==="starting")?{experience:"starting" as const}:{})};
-}
 export const activeWeight=(p:CoachProfile|null)=>p?.bodyWeights.at(-1)?.kg??null;
-export const validExercises=(ids:string[])=>ids.filter(id=>CATALOG.some(e=>e.id===id));

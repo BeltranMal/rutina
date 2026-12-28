@@ -1,0 +1,102 @@
+import { addDays, dayStatus, localDay, monday, sessionExercises, targetFor, trainedDates, weekdaysOf, type HistoryIndex, type Today } from "./history.ts";
+import { estimateMinutes, planDays } from "./planner.ts";
+import { currentPlan, type State } from "./state.ts";
+import { DAY_LETTERS, Thumb, dayName, fromLocalDay, kgText, longDate } from "./ui.tsx";
+
+const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+
+export function Welcome({ onStart }: { onStart: () => void }) {
+  return (
+    <section class="welcome">
+      <img src={import.meta.env.BASE_URL + "ref/remo-maquina-1.webp"} alt="" />
+      <div>
+        <h1>Rutina</h1>
+        <p>Te dice qué hacer hoy, con cuánto peso y cuándo subir. Respondé cinco preguntas y armamos tu semana.</p>
+        <button type="button" class="primary" onClick={onStart}>Armar mi rutina</button>
+        <p class="quiet">Sin cuenta. Todo queda guardado en este teléfono.</p>
+      </div>
+    </section>
+  );
+}
+
+function relativeDay(date: string, now: number): string {
+  if (date === localDay(addDays(new Date(now), 1))) return "mañana";
+  return "el " + dayName(fromLocalDay(date).getDay());
+}
+
+export function WeekStrip({ state, now }: { state: State; now: number }) {
+  const trained = trainedDates(state);
+  const weekdays = weekdaysOf(currentPlan(state));
+  const start = monday(new Date(now));
+  return (
+    <ol class="week" aria-label="Esta semana">
+      {Array.from({ length: 7 }, (_, i) => {
+        const d = addDays(start, i);
+        const date = localDay(d);
+        const done = trained.has(date);
+        const planned = weekdays.includes(d.getDay());
+        const isToday = date === localDay(now);
+        return (
+          <li key={date} class={(done ? "done " : planned ? "planned " : "") + (isToday ? "is-today" : "")} aria-label={`${dayName(d.getDay())} ${d.getDate()}: ${done ? "entrenaste" : planned ? "día de entrenar" : "descanso"}`}>
+            <span>{DAY_LETTERS[d.getDay()]}</span><b>{d.getDate()}</b>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+export function TodayView(props: { state: State; index: HistoryIndex; now: number; today: Today; onStart: () => void; upgrade: boolean; onUpgrade: () => void }) {
+  const { state, index, now, today } = props;
+  const plan = currentPlan(state);
+  const list = sessionExercises(state, today.week, today.day);
+  const info = planDays(plan).find((d) => d.id === today.day)!;
+  const planDay = plan?.days.find((d) => d.id === today.day);
+  const status = dayStatus(state, today.week, today.day, now);
+  const name = state.coachProfile?.name;
+
+  const title = today.mode === "active" ? "Seguí donde quedaste"
+    : today.mode === "done" ? "Listo por hoy"
+    : today.mode === "rest" ? "Hoy descansás"
+    : name ? `${name}, hoy entrenás` : "Hoy entrenás";
+  const minutes = planDay ? estimateMinutes(planDay) : 60;
+  const subtitle = today.mode === "active" ? `Llevás ${status.done} de ${status.total} series.`
+    : today.mode === "train" ? `${info.focus}. Unos ${minutes} minutos.`
+    : `La próxima es ${relativeDay(today.nextDate, now)}: ${info.focus.toLowerCase()}, unos ${minutes} minutos.`;
+  const targets = list.map((ex) => ({ ex, target: targetFor(state, index, ex, today.week, now) }));
+  const ups = targets.filter((t) => t.target.kind === "load").length;
+
+  return (
+    <section class="today">
+      <p class="date">{capital(longDate(now))}</p>
+      <h1>{title}</h1>
+      <p class="lead">{subtitle}{today.mode !== "active" && ups > 0 ? ` Subís de peso en ${ups === 1 ? "un ejercicio" : ups + " ejercicios"}.` : ""}</p>
+      <WeekStrip state={state} now={now} />
+
+      <h2>{today.mode === "train" || today.mode === "active" ? "Lo que hacés hoy" : "Lo que viene"}</h2>
+      <ul class="board">
+        {targets.map(({ ex, target }) => (
+          <li key={ex.id}>
+            <Thumb ex={ex} inventory={state.inventory} plan={plan} />
+            <div><strong>{ex.name}</strong><span class={"tag is-" + target.kind}>{target.short}</span></div>
+            <p class="load">{target.kg !== null ? <b>{kgText(target.kg)}<small> kg</small></b> : null}<span>{ex.sets} × {target.reps}</span></p>
+          </li>
+        ))}
+      </ul>
+
+      {props.upgrade ? (
+        <aside class="callout">
+          <h2>Ya podés hacer más</h2>
+          <p>Venís cuatro semanas entrenando seguido. El siguiente paso es sumar una tercera serie en los ejercicios principales, sin pasarte de tu tiempo.</p>
+          <button type="button" class="secondary" onClick={props.onUpgrade}>Sumar una serie</button>
+        </aside>
+      ) : null}
+
+      <div class="dock">
+        <button type="button" class={today.mode === "train" || today.mode === "active" ? "primary" : "secondary"} onClick={props.onStart}>
+          {today.mode === "active" ? "Continuar entrenamiento" : today.mode === "train" ? "Empezar entrenamiento" : "Entrenar igual"}
+        </button>
+      </div>
+    </section>
+  );
+}

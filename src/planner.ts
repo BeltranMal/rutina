@@ -11,9 +11,9 @@ export const GYMS = [
   { id: "otro", name: "Otro gimnasio", url: "", evidence: "Confirmá los equipos que tiene tu sede." }
 ] as const;
 export type GymId = typeof GYMS[number]["id"];
-export type Machine = { status: "confirmed" | "unavailable" | "candidate"; photo?: string; model?: string };
+export type Machine = { status: "confirmed" | "unavailable" | "candidate"; photo?: string; model?: string; /** Salto de peso real de la máquina, en kg. */ step?: number };
 export type Inventory = Record<string, Machine>;
-export type Settings = { goal: Goal; experience: Experience; days: number; minutes: number; gym: GymId; confirmedOnly: boolean; excluded?: string[] };
+export type Settings = { goal: Goal; experience: Experience; days: number; minutes: number; gym: GymId; confirmedOnly: boolean; excluded?: string[]; /** 0 = domingo. */ weekdays?: number[] };
 export type Row = { id: string; catalogId: string; sets: number; repMin: number; repMax: number; rest: number };
 export type PlanDay = { id: string; name: string; rows: Row[] };
 export type Plan = { id: string; name: string; settings: Settings; days: PlanDay[]; createdAt: string; mode: "generated" | "manual"; provisional: boolean };
@@ -63,8 +63,8 @@ export function rowFor(catalogId: string, id: string, settings: Settings): Row {
   const strength = settings.goal === "strength" && major && settings.experience === "trained";
   const fitness=settings.goal==="fitness";
   const sets = fitness || settings.experience === "starting" || settings.minutes <= 30 ? 2 : 3;
-  // Inicial, no estima 1RM ni prescribe un peso arbitrario.
-  return { id, catalogId, sets, repMin: strength ? 6 : fitness ? 10 : 8, repMax: strength ? 8 : fitness ? 15 : major ? 12 : 15, rest: strength?150:major ? 120 : 90 };
+  // Fuerza: 4–6 con 2 en reserva ronda el 80–85 % del máximo (ACSM 2026: ≥80 %).
+  return { id, catalogId, sets, repMin: strength ? 4 : fitness ? 10 : 8, repMax: strength ? 6 : fitness ? 15 : major ? 12 : 15, rest: strength?150:major ? 120 : 90 };
 }
 const pick = (arr: readonly string[], ids: Set<string>, i: number) => {
   const eligible = arr.filter(x => ids.has(x));
@@ -96,7 +96,7 @@ export function generatePlan(settings: Settings, inventory: Inventory, id: strin
     while(day.rows.length>1&&estimateMinutes(day)>settings.minutes)day.rows.pop();
     days.push(day);
   }
-  return {id,name:GOALS[settings.goal]+" · "+settings.days+" días",settings,days,createdAt,mode:"generated",provisional:days.some(d=>d.rows.some(r=>getMachine(inventory,settings.gym,r.catalogId)?.status!=="confirmed"))};
+  return {id,name:GOALS[settings.goal]+", "+settings.days+" días",settings,days,createdAt,mode:"generated",provisional:days.some(d=>d.rows.some(r=>getMachine(inventory,settings.gym,r.catalogId)?.status!=="confirmed"))};
 }
 
 // Convertir cada fila en ejercicio de sesión con ID propio, manteniendo la ilustración original.
@@ -124,6 +124,10 @@ export function estimateMinutes(day: PlanDay): number {
 export function clonePlan(plan: Plan, id: string, at: string): Plan {
   return {...plan,id,createdAt:at,mode:"manual",days:plan.days.map((d,i)=>({...d,rows:d.rows.map((r,j)=>({...r,id:`p-${id}-${i+1}-${j+1}`}))}))};
 }
+const weekdays=(raw:unknown):number[]|undefined=>{
+  const list=Array.isArray(raw)?[...new Set(raw.filter(d=>Number.isInteger(d)&&d>=0&&d<=6))].sort():[];
+  return list.length>=1?list as number[]:undefined;
+};
 export function normalizeSettings(raw: unknown): Settings {
   const s=(raw && typeof raw==="object" ? raw : {}) as Partial<Settings>;
   return {
@@ -133,7 +137,8 @@ export function normalizeSettings(raw: unknown): Settings {
     minutes:[30,45,60,75].includes(Number(s.minutes))?Number(s.minutes):60,
     gym:GYMS.some(g=>g.id===s.gym)?s.gym!:DEFAULT_SETTINGS.gym,
     confirmedOnly:s.confirmedOnly===true,
-    ...(Array.isArray(s.excluded)?{excluded:[...new Set(s.excluded.filter(id=>typeof id==="string"&&CATALOG.some(e=>e.id===id)))]}: {})
+    ...(Array.isArray(s.excluded)?{excluded:[...new Set(s.excluded.filter(id=>typeof id==="string"&&CATALOG.some(e=>e.id===id)))]}: {}),
+    ...(weekdays(s.weekdays)?{weekdays:weekdays(s.weekdays)}: {})
   };
 }
 const n=(v:unknown,min:number,max:number,fallback:number)=>Number.isFinite(Number(v))?Math.max(min,Math.min(max,Math.floor(Number(v)))):fallback;
@@ -161,7 +166,7 @@ export function normalizeInventory(raw: unknown): Inventory {
     const key=machineKey(gym.id,ex.id);
     const value=(raw as Record<string,Machine>)[key];
     if (!value || !["confirmed","unavailable","candidate"].includes(value.status)) continue;
-    out[key]={status:value.status, ...(typeof value.photo==="string"&&value.photo.length<=350000&&/^data:image\/(jpeg|png|webp);base64,/.test(value.photo)?{photo:value.photo}:{}),...(typeof value.model==="string"?{model:value.model.slice(0,100)}:{})};
+    out[key]={status:value.status, ...(typeof value.photo==="string"&&value.photo.length<=350000&&/^data:image\/(jpeg|png|webp);base64,/.test(value.photo)?{photo:value.photo}:{}),...(typeof value.model==="string"?{model:value.model.slice(0,100)}:{}),...(typeof value.step==="number"&&value.step>=0.5&&value.step<=25?{step:Math.round(value.step*2)/2}:{})};
   }
   return out;
 }

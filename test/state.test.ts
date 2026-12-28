@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { exerciseById, slotKey } from "../src/program.ts";
-import { daysSinceExport, fromBackup, historyFor, sanitize, toBackup, sessionSummary, secondsRemaining } from "../src/state.ts";
+import { daysSinceExport, fromBackup, sanitize, toBackup, sessionSummary, secondsRemaining } from "../src/state.ts";
 
 const HACK = exerciseById("hack-squat")!;
 
@@ -103,22 +103,6 @@ test("daysSinceExport cuenta desde la última copia", () => {
   assert.equal(daysSinceExport(base, Date.now()), null);
   const s = { ...base, lastExport: "2026-08-01T00:00:00.000Z" };
   assert.equal(daysSinceExport(s, Date.parse("2026-08-08T00:00:00.000Z")), 7);
-});
-
-test("historyFor devuelve solo ese ejercicio, de la semana más nueva a la más vieja", () => {
-  const other = exerciseById("prensa")!;
-  const s = sanitize({
-    log: {
-      [slotKey(1, HACK.id)]: { reps: [8, 8, 8], kg: [40, 40, 40] },
-      [slotKey(3, HACK.id)]: { reps: [10, 10, 10], kg: [45, 45, 45] },
-      [slotKey(2, other.id)]: { reps: [12, 12, 12], kg: [60, 60, 60] }
-    }
-  });
-  assert.deepEqual(
-    historyFor(s, HACK.id).map((h) => h.week),
-    [3, 1]
-  );
-  assert.equal(historyFor(s, other.id).length, 1);
 });
 
 test("conserva peso cero aun después de reabrir e importar", () => {

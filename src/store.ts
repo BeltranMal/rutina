@@ -2,6 +2,7 @@ import { normalizeCoach, type CoachProfile } from "./coach-profile.ts";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { slotKey, type Exercise } from "./program.ts";
 import { type Plan, type Inventory } from "./planner.ts";
+import { carryClosed } from "./history.ts";
 import {
   EMPTY,
   clampKg,
@@ -10,9 +11,9 @@ import {
   emptyEntry,
   hasWork,
   sanitize,
-  stateExercise,
   activatePlan,
   savePlan,
+  type SetEntry,
   type State
 } from "./state.ts";
 
@@ -51,13 +52,14 @@ export type Store = {
   loaded: boolean;
   saveStatus: "saving" | "saved" | "error";
   retry: () => void;
-  logSet: (ex: Exercise, setIndex: number, reps: number, kg: number) => void;
-  setWeight: (exerciseId: string, kg: number) => void;
-  setRir: (ex: Exercise, index:number, rir:number|null) => void;
-  setWeek: (week: number) => void;
+  logSet: (ex: Exercise, setIndex: number, reps: number, kg: number, rir: number | null) => void;
+  startSession: (week: number) => void;
+  closeSession: (key: string) => void;
+  reopenSession: (key: string) => void;
+  swapExercise: (slot: string, catalogId: string | null) => void;
   markExported: () => void;
   replace: (next: State) => void;
-  saveTrainingPlan: (plan: Plan) => void;
+  saveTrainingPlan: (plan: Plan, edited?: boolean) => void;
   saveCoachProfile: (profile:CoachProfile, plan?:Plan) => void;
   selectPlan: (id: string|null) => void;
   updateInventory: (inventory: Inventory) => void;
@@ -85,6 +87,8 @@ export function useStore(profile: Profile): Store {
       latest.current = sanitize(raw);
       setState(latest.current);
       setSaveStatus("saved");
+      // Sin esto el navegador puede descartar el historial si falta espacio.
+      void navigator.storage?.persist?.().catch(() => {});
     }).catch(() => {
       if (alive.current) setSaveStatus("error");
     }).finally(() => {
@@ -127,49 +131,43 @@ export function useStore(profile: Profile): Store {
   }, [load, persist]);
 
   const logSet = useCallback(
-    (ex: Exercise, setIndex: number, reps: number, kg: number) => {
+    (ex: Exercise, setIndex: number, reps: number, kg: number, rir: number | null) => {
       if (setIndex < 0 || setIndex >= ex.sets) return;
       update((prev) => {
         const slot = slotKey(prev.week, ex.id);
         const current = prev.log[slot] ?? emptyEntry(ex, prev.weights[ex.id] ?? ex.start);
-        const entry = {
+        const entry: SetEntry = {
+          at: new Date().toISOString(),
           reps: clampReps(current.reps, ex.sets),
           kg: [...current.kg],
-          ...(current.rir?{rir:[...current.rir]}:{})
+          rir: current.rir ? [...current.rir] : current.reps.map(() => null)
         };
         entry.reps[setIndex] = Math.max(0, Math.min(300, Math.floor(reps)));
-        // La serie se queda con el peso que tenía puesto en el momento; si se
-        // deshace vuelve a seguir al peso propuesto del ejercicio.
         entry.kg[setIndex] = clampKg(kg, ex.start);
-        if(entry.rir)entry.rir[setIndex]=null;
+        entry.rir![setIndex] = reps > 0 ? rir : null;
         const log = { ...prev.log };
         if (hasWork(entry)) log[slot] = entry;
         else delete log[slot];
-        return { ...prev, log };
+        return { ...prev, log, weights: { ...prev.weights, [ex.id]: clampKg(kg, ex.start) } };
       });
     },
     [update]
   );
 
-  const setRir = useCallback((ex:Exercise,index:number,rir:number|null)=>update(prev=>{
-    const key=slotKey(prev.week,ex.id),entry=prev.log[key];
-    if(!entry||!entry.reps[index])return prev;
-    const values=entry.rir?[...entry.rir]:entry.reps.map(()=>null);
-    values[index]=rir===null?null:Math.max(0,Math.min(5,Math.round(rir)));
-    return {...prev,log:{...prev.log,[key]:{...entry,rir:values}}};
-  }),[update]);
-
-  const setWeight = useCallback(
-    (exerciseId: string, kg: number) => {
-      update((prev) => {
-        const ex=stateExercise(prev,exerciseId);
-        return ex ? { ...prev, weights: { ...prev.weights, [ex.id]: clampKg(kg, ex.start) } } : prev;
-      });
-    },
-    [update]
-  );
-
-  const setWeek = useCallback((week: number) => update((prev) => ({ ...prev, week: clampWeek(week) })), [update]);
+  const startSession = useCallback((week: number) => update((prev) => ({ ...prev, week: clampWeek(week) })), [update]);
+  const closeSession = useCallback((key: string) => update((prev) => ({ ...prev, closed: { ...prev.closed, [key]: new Date().toISOString() } })), [update]);
+  const reopenSession = useCallback((key: string) => update((prev) => {
+    const closed = { ...prev.closed };
+    delete closed[key];
+    return { ...prev, closed };
+  }), [update]);
+  const swapExercise = useCallback((slot: string, catalogId: string | null) => update((prev) => {
+    // Con series ya registradas, cambiar el ejercicio las atribuiría a otro.
+    if (prev.log[slot]) return prev;
+    const swaps = { ...prev.swaps };
+    if (catalogId) swaps[slot] = catalogId; else delete swaps[slot];
+    return { ...prev, swaps };
+  }), [update]);
 
   const markExported = useCallback(
     () => update((prev) => ({ ...prev, lastExport: new Date().toISOString() })),
@@ -178,9 +176,9 @@ export function useStore(profile: Profile): Store {
 
   const replace = useCallback((next: State) => update(() => next), [update]);
 
-  const saveTrainingPlan = useCallback((plan: Plan)=>update(prev=>savePlan(prev,plan)),[update]);
+  const saveTrainingPlan = useCallback((plan: Plan, edited = false)=>update(prev=>{const next=savePlan(prev,plan);return edited&&next!==prev?{...next,closed:{...next.closed,...carryClosed(prev,plan,Date.now())}}:next}),[update]);
   const selectPlan = useCallback((id: string|null)=>update(prev=>activatePlan(prev,id)),[update]);
   const updateInventory = useCallback((inventory: Inventory)=>update(prev=>({...prev,inventory:{...prev.inventory,...inventory}})),[update]);
   const saveCoachProfile=useCallback((profile:CoachProfile, plan?:Plan)=>update(prev=>{const next={...prev,coachProfile:normalizeCoach(profile)};return plan?savePlan(next,plan):next}),[update]);
-  return { saveCoachProfile, saveTrainingPlan, selectPlan, updateInventory, setRir, state, ready, loaded: readOk.current, saveStatus, retry, logSet, setWeight, setWeek, markExported, replace };
+  return { saveCoachProfile, saveTrainingPlan, selectPlan, updateInventory, state, ready, loaded: readOk.current, saveStatus, retry, logSet, startSession, closeSession, reopenSession, swapExercise, markExported, replace };
 }

@@ -1,16 +1,31 @@
 {
   "name": "Rutina",
   "short_name": "Rutina",
-  "description": "Programa de entrenamiento de 3 días con progresión doble, registro de series y esquema animado de cada movimiento.",
+  "description": "Qué hacer hoy en el gimnasio, con cuánto peso y cuándo subir. Sin cuenta y sin conexión.",
   "lang": "es",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
-  "background_color": "#f7f7fc",
-  "theme_color": "#f7f7fc",
+  "background_color": "#f1f4f3",
+  "theme_color": "#f1f4f3",
   "icons": [
-    { "src": "./icon-192.png", "sizes": "192x192", "type": "image/png" },
-    { "src": "./icon-512.png", "sizes": "512x512", "type": "image/png" },
-    { "src": "./icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
-  ]
+    {
+      "src": "./icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "./icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    },
+    {
+      "src": "./icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "id": "./",
+  "orientation": "portrait"
 }
