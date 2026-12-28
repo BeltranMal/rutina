@@ -21,7 +21,13 @@ with app() as a:
     page.get_by_role("alert").get_by_text("Ingresá una edad",exact=False).wait_for()
     page.get_by_label("Edad (opcional)").fill("23")
     page.get_by_label("Altura en cm (opcional)").fill("175")
-    page.get_by_label("Gimnasio").select_option("sportclub-belgrano-r")
+    page.locator(".gym-button").click()
+    page.get_by_label("Buscar sede").fill("zzz")
+    page.get_by_text("No encontramos").wait_for()
+    page.get_by_label("Buscar sede").fill("belgrano r")
+    page.get_by_label("Buscar sede").press("Enter")  # no envía el formulario
+    page.get_by_role("dialog").get_by_role("button", name="SportClub Belgrano R", exact=False).first.click()
+    expect(page.locator(".gym-button")).to_contain_text("SportClub Belgrano R")
     page.get_by_text("Ejercicios que querés evitar").click()
     page.get_by_role("checkbox", name="Prensa de piernas", exact=True).check()
     a.button("Armar mi rutina").click()
@@ -50,9 +56,9 @@ with app() as a:
     page.reload()
     assert page.get_by_label("Altura en cm").input_value() == "175"
     a.button("Máquinas de tu gimnasio",exact=False).click()
-    assert page.get_by_label("Gimnasio").input_value()=="sportclub-belgrano-r"
+    expect(page.locator(".gym-button")).to_contain_text("SportClub Belgrano R")
     page.reload()
-    assert page.get_by_label("Gimnasio").input_value()=="sportclub-belgrano-r"
+    expect(page.locator(".gym-button")).to_contain_text("SportClub Belgrano R")
     a.tab("Ajustes")
     a.button("Pareja").click()
     a.tab("Hoy")

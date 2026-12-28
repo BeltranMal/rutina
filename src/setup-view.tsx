@@ -3,7 +3,8 @@ import { activeWeight, blankProfile, localDate, normalizeCoach, recordBodyWeight
 import { defaultWeekdays } from "./history.ts";
 import { CATALOG, DEFAULT_SETTINGS, FOCUS, GOALS, type Focus, generatePlan, type Goal, type Plan, type Settings } from "./planner.ts";
 import { currentPlan, type State } from "./state.ts";
-import { DAY_LETTERS, GymSelect, Icon, dayName, parseNumber } from "./ui.tsx";
+import { GymPicker } from "./gym-picker.tsx";
+import { DAY_LETTERS, Icon, dayName, parseNumber } from "./ui.tsx";
 
 const GOAL_HELP: Record<Goal, string> = {
   muscle: "8 a 15 repeticiones, más series por semana.",
@@ -71,7 +72,7 @@ export function SetupView({ state, onSave, onCancel }: { state: State; onSave: (
         <div class="segmented" role="group" aria-label="Minutos por sesión">{[30, 45, 60, 75].map((m) => <button key={m} type="button" aria-pressed={settings.minutes === m} onClick={() => set("minutes", m)}>{m} min</button>)}</div>
       </> : <>
         <h1>Últimos detalles</h1>
-        <label class="field">Gimnasio<GymSelect value={settings.gym} onChange={(id) => set("gym", id)} /></label>
+        <GymPicker value={settings.gym} onChange={(id) => set("gym", id)} />
         <label class="field">Tu nombre (opcional)<input value={name} maxLength={50} autocomplete="given-name" onInput={(e) => setName(e.currentTarget.value)} /></label>
         <div class="field-pair">
           <label class="field">Edad (opcional)<input inputMode="numeric" value={age} onInput={(e)=>setAge(e.currentTarget.value)}/></label>
