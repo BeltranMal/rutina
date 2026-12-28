@@ -637,11 +637,11 @@ function Workout({ profile, changeProfile }: { profile: Profile; changeProfile: 
 
         <div class="mx-auto flex max-w-[1240px] items-center justify-between gap-2 px-4 pb-2">
           <div class="flex rounded-lg border border-[#2e3140] bg-[#101118] p-0.5" aria-label="Perfil local">
-            {(["personal", "pareja"] as const).map((p) => <button key={p} type="button" aria-pressed={p === profile} onClick={() => {
-              if (p === profile) return;
+            {(["personal", "pareja"] as const).map((p) => <button key={p} type="button" aria-pressed={p === profile} disabled={p !== profile && saveStatus === "saving"} onClick={() => {
+              if (p === profile || saveStatus === "saving") return;
               if (saveStatus === "error" && !confirm("Hay cambios sin guardar. ¿Cambiar de perfil igual?")) return;
               changeProfile(p);
-            }} class={"rounded-md px-3 py-2 text-[12px] font-medium " + (p === profile ? "bg-[#5b8cff] text-[#08080b]" : "text-[#9296a8]")}>{p === "personal" ? "Mi perfil" : "Pareja"}</button>)}
+            }} class={"rounded-md px-3 py-2 text-[12px] font-medium disabled:cursor-wait disabled:opacity-50 " + (p === profile ? "bg-[#5b8cff] text-[#08080b]" : "text-[#9296a8]")}>{p === "personal" ? "Mi perfil" : "Pareja"}</button>)}
           </div>
           <span role="status" class="text-[11px] text-[#9296a8]">{saveStatus === "saving" ? "Guardando…" : saveStatus === "saved" ? "✓ Guardado local" : "Sin guardar"}</span>
         </div>
