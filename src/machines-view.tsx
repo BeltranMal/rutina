@@ -1,6 +1,7 @@
 import { useState } from "preact/hooks";
-import { CATALOG, DEFAULT_SETTINGS, GROUP_LABEL, GYMS, getMachine, groupFor, machineKey, normalizeInventory, type GymId, type Inventory, type Machine } from "./planner.ts";
-import { Icon } from "./ui.tsx";
+import { CATALOG, DEFAULT_SETTINGS, GROUP_LABEL, getMachine, groupFor, machineKey, normalizeInventory, type GymId, type Inventory, type Machine } from "./planner.ts";
+import { gymById } from "./gyms.ts";
+import { GymSelect, Icon } from "./ui.tsx";
 
 async function thumbnail(file: File): Promise<string> {
   if (file.size > 20 * 1024 * 1024) throw Error("Foto demasiado grande");
@@ -22,7 +23,7 @@ export function MachinesView(props: { inventory: Inventory; gym?: GymId; onChang
   const [gymId, setGym] = useState<GymId>(props.gym ?? DEFAULT_SETTINGS.gym);
   const [query, setQuery] = useState("");
   const [error, setError] = useState("");
-  const gym = GYMS.find((g) => g.id === gymId)!;
+  const gym = gymById(gymId);
   const update = (id: string, change: Partial<Machine>) =>
     props.onChange(normalizeInventory({ [machineKey(gymId, id)]: { ...(getMachine(props.inventory, gymId, id) ?? { status: "candidate" }), ...change } }));
   const confirmed = CATALOG.filter((e) => getMachine(props.inventory, gymId, e.id)?.status === "confirmed").length;
@@ -31,8 +32,8 @@ export function MachinesView(props: { inventory: Inventory; gym?: GymId; onChang
     <section class="machines">
       <button type="button" class="back" onClick={props.onBack}><Icon name="back" />Ajustes</button>
       <h1>Máquinas</h1>
-      <label class="field">Gimnasio<select value={gymId} onChange={(e) => setGym(e.currentTarget.value as GymId)}>{GYMS.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}</select></label>
-      <p class="quiet">{gym.evidence} {gym.url ? <a href={gym.url} target="_blank" rel="noreferrer">Ver la página de la sede</a> : null}</p>
+      <label class="field">Gimnasio<GymSelect value={gymId} inventory={props.inventory} onChange={setGym} /></label>
+      <p class="quiet">Esta lista es general: marcá las que tiene tu sede. {gym.url ? <a href={gym.url} target="_blank" rel="noreferrer">Ver la página de la sede</a> : null}</p>
       <label class="field">Buscar<input type="search" value={query} placeholder="Máquina o músculo" onInput={(e) => setQuery(e.currentTarget.value)} /></label>
       <p>{confirmed} de {CATALOG.length} confirmadas</p>
       {error ? <p role="alert" class="field-error">{error}</p> : null}

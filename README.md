@@ -25,6 +25,8 @@ offline una vez que la visitaste.
   peso corporal.
 - **Rutina.** Generada localmente según objetivo, experiencia, días y tiempo, sin LLM
   ni API paga, o armada a mano. Cada edición guarda una versión nueva.
+- **Sedes de SportClub.** Las que publica su web, agrupadas por zona; los gimnasios
+  adheridos van por "Otra sede". La lista está en `src/gyms.ts` y se actualiza a mano.
 - **Máquinas.** 24 ejercicios, por sede. Las páginas públicas de los gimnasios son
   referencia, no inventario: confirmás vos lo que hay. Fotos, modelo y salto de peso
   real quedan en tu dispositivo.
@@ -61,7 +63,8 @@ Push a `main` construye y publica en GitHub Pages (`.github/workflows/deploy.yml
 | `src/program.ts` | Datos puros: los ejercicios, la geometría de cada máquina y las dos poses de cada movimiento. |
 | `src/progression.ts` | Qué hacer hoy en un ejercicio, y cómo ajustar la serie siguiente. Puro. |
 | `src/history.ts` | Historial por ejercicio, qué toca hoy, constancia y volumen. Puro. |
-| `src/planner.ts` | Generador de rutinas, catálogo y sedes. Puro. |
+| `src/planner.ts` | Generador de rutinas y catálogo. Puro. |
+| `src/gyms.ts` | Sedes de SportClub. |
 | `src/state.ts` | Estado: saneado, migraciones y copias. Puro. |
 | `src/store.ts` | El mismo estado, guardado en IndexedDB. |
 | `src/app.tsx` y `src/*-view.tsx` | Navegación (por hash) y una vista por pantalla. |

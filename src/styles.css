@@ -281,3 +281,5 @@ input[type=checkbox] { width: 22px; height: 22px; flex: none; accent-color: var(
 
 @media (max-height: 740px) { .stack > :first-child, .stack > :last-child { display: none; } }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+.field-pair { align-items: end; }
+.field select { text-overflow: ellipsis; }

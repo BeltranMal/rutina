@@ -1,5 +1,6 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
+import { GYM_ZONES, OTHER_GYM, RETIRED_GYMS } from "./gyms.ts";
 import { catalogIdOf, getMachine, type Inventory, type Plan } from "./planner.ts";
 import type { Exercise } from "./program.ts";
 
@@ -79,4 +80,20 @@ export function useNow(interval = 30_000): number {
     return () => { clearInterval(id); document.removeEventListener("visibilitychange", tick); };
   }, [interval]);
   return now;
+}
+
+export function GymSelect(props: { value: string; inventory?: Inventory; onChange: (id: string) => void }) {
+  const saved = Object.keys(props.inventory ?? {});
+  const retired = RETIRED_GYMS.filter((g) => g.id === props.value || saved.some((key) => key.startsWith(g.id + "/")));
+  return (
+    <select value={props.value} onChange={(e) => props.onChange(e.currentTarget.value)}>
+      {GYM_ZONES.map(({ zone, gyms }) => <optgroup key={zone} label={zone}>
+        {gyms.map((g) => <option key={g.id} value={g.id}>{g.name === "SportClub " + g.area ? g.name : `${g.name} (${g.area})`}</option>)}
+      </optgroup>)}
+      <optgroup label="Otras">
+        <option value={OTHER_GYM.id}>{OTHER_GYM.name}</option>
+        {retired.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
+      </optgroup>
+    </select>
+  );
 }

@@ -1,16 +1,11 @@
 // Planes versionados: no se cambia una sesión vieja al editar el plan futuro.
+import { isGym } from "./gyms.ts";
 import { PROGRAM, exerciseById, type Day, type Exercise } from "./program.ts";
 
 export type Goal = "muscle" | "strength" | "recomp" | "fitness";
 export type Experience = "starting" | "trained";
 export const GOALS: Record<Goal, string> = { muscle: "Ganar músculo", strength: "Ganar fuerza", recomp: "Recomposición corporal", fitness: "Estado físico general" };
-export const GYMS = [
-  { id: "sportclub-cabildo", name: "SportClub Cabildo", url: "https://sportclubcabildo.com.ar/", evidence: "La sede confirma musculación y SportCycle, sin inventario individual público." },
-  { id: "smartfit-imprenta", name: "Smart Fit La Imprenta", url: "https://www.smartfit.com.ar/sedes/la-imprenta", evidence: "Galería oficial con máquinas selectorizadas, bancos y cardio. No confirma cada modelo ni su vigencia." },
-  { id: "megatlon-imprenta", name: "Megatlon La Imprenta", url: "https://megatlon.com/la-imprenta/", evidence: "La sede confirma musculación, sin inventario individual verificable." },
-  { id: "otro", name: "Otro gimnasio", url: "", evidence: "Confirmá los equipos que tiene tu sede." }
-] as const;
-export type GymId = typeof GYMS[number]["id"];
+export type GymId = string;
 export type Machine = { status: "confirmed" | "unavailable" | "candidate"; photo?: string; model?: string; /** Salto de peso real de la máquina, en kg. */ step?: number };
 export type Inventory = Record<string, Machine>;
 export type Settings = { goal: Goal; experience: Experience; days: number; minutes: number; gym: GymId; confirmedOnly: boolean; excluded?: string[]; /** 0 = domingo. */ weekdays?: number[] };
@@ -136,7 +131,7 @@ export function normalizeSettings(raw: unknown): Settings {
     experience: s.experience==="trained"?"trained":"starting",
     days: [2,3,4].includes(Number(s.days))?Number(s.days):3,
     minutes:[30,45,60,75].includes(Number(s.minutes))?Number(s.minutes):60,
-    gym:GYMS.some(g=>g.id===s.gym)?s.gym!:DEFAULT_SETTINGS.gym,
+    gym:isGym(s.gym)?s.gym:DEFAULT_SETTINGS.gym,
     confirmedOnly:s.confirmedOnly===true,
     ...(Array.isArray(s.excluded)?{excluded:[...new Set(s.excluded.filter(id=>typeof id==="string"&&CATALOG.some(e=>e.id===id)))]}: {}),
     ...(weekdays(s.weekdays)?{weekdays:weekdays(s.weekdays)}: {})
@@ -163,9 +158,9 @@ export function normalizePlan(raw: unknown): Plan | null {
 export function normalizeInventory(raw: unknown): Inventory {
   if(!raw||typeof raw!=="object")return {};
   const out:Inventory={};
-  for (const gym of GYMS) for (const ex of CATALOG) {
-    const key=machineKey(gym.id,ex.id);
-    const value=(raw as Record<string,Machine>)[key];
+  for (const [key,value] of Object.entries(raw as Record<string,Machine>)) {
+    const [gym,id,...rest]=key.split("/");
+    if (rest.length || !isGym(gym) || !catalogById(id)) continue;
     if (!value || !["confirmed","unavailable","candidate"].includes(value.status)) continue;
     out[key]={status:value.status, ...(typeof value.photo==="string"&&value.photo.length<=350000&&/^data:image\/(jpeg|png|webp);base64,/.test(value.photo)?{photo:value.photo}:{}),...(typeof value.model==="string"?{model:value.model.slice(0,100)}:{}),...(typeof value.step==="number"&&value.step>=0.5&&value.step<=25?{step:Math.round(value.step*2)/2}:{})};
   }

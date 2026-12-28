@@ -1,9 +1,9 @@
 import { useState } from "preact/hooks";
 import { activeWeight, blankProfile, localDate, normalizeCoach, recordBodyWeight, type CoachProfile } from "./coach-profile.ts";
 import { defaultWeekdays } from "./history.ts";
-import { CATALOG, DEFAULT_SETTINGS, GOALS, GYMS, generatePlan, type Goal, type Plan, type Settings } from "./planner.ts";
+import { CATALOG, DEFAULT_SETTINGS, GOALS, generatePlan, type Goal, type Plan, type Settings } from "./planner.ts";
 import { currentPlan, type State } from "./state.ts";
-import { DAY_LETTERS, Icon, dayName, parseNumber } from "./ui.tsx";
+import { DAY_LETTERS, GymSelect, Icon, dayName, parseNumber } from "./ui.tsx";
 
 const GOAL_HELP: Record<Goal, string> = {
   muscle: "8 a 15 repeticiones, más series por semana.",
@@ -68,7 +68,7 @@ export function SetupView({ state, onSave, onCancel }: { state: State; onSave: (
         <div class="segmented" role="group" aria-label="Minutos por sesión">{[30, 45, 60, 75].map((m) => <button key={m} type="button" aria-pressed={settings.minutes === m} onClick={() => set("minutes", m)}>{m} min</button>)}</div>
       </> : <>
         <h1>Últimos detalles</h1>
-        <label class="field">Gimnasio<select value={settings.gym} onChange={(e) => set("gym", e.currentTarget.value as Settings["gym"])}>{GYMS.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}</select></label>
+        <label class="field">Gimnasio<GymSelect value={settings.gym} onChange={(id) => set("gym", id)} /></label>
         <label class="field">Tu nombre (opcional)<input value={name} maxLength={50} autocomplete="given-name" onInput={(e) => setName(e.currentTarget.value)} /></label>
         <div class="field-pair">
           <label class="field">Edad (opcional)<input inputMode="numeric" value={age} onInput={(e)=>setAge(e.currentTarget.value)}/></label>

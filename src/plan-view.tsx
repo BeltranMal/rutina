@@ -1,6 +1,7 @@
 import { useState } from "preact/hooks";
 import { dayStatus, localDay } from "./history.ts";
-import { CATALOG, GOALS, GROUP_LABEL, GYMS, available, clonePlan, estimateMinutes, generatePlan, groupFor, planDays, planExercises, rowFor, DEFAULT_SETTINGS, type Plan, type Row } from "./planner.ts";
+import { gymById } from "./gyms.ts";
+import { CATALOG, GOALS, GROUP_LABEL, available, clonePlan, estimateMinutes, generatePlan, groupFor, planDays, planExercises, rowFor, DEFAULT_SETTINGS, type Plan, type Row } from "./planner.ts";
 import { currentPlan } from "./state.ts";
 import type { Store } from "./store.ts";
 import { Icon, Thumb, dayName } from "./ui.tsx";
@@ -24,7 +25,7 @@ export function PlanView({ store, busy, onSetup, onTrain }: { store: Store; busy
   return (
     <section class="plan">
       <h1>{plan?.name ?? "Rutina anterior"}</h1>
-      <p class="lead">{plan ? `${GYMS.find((g) => g.id === plan.settings.gym)!.name}, ${plan.settings.weekdays?.length === plan.days.length ? listDays(plan.settings.weekdays) : `${plan.days.length} días por semana`}.` : "Tu programa original de tres días."}</p>
+      <p class="lead">{plan ? `${gymById(plan.settings.gym).name}, ${plan.settings.weekdays?.length === plan.days.length ? listDays(plan.settings.weekdays) : `${plan.days.length} días por semana`}.` : "Tu programa original de tres días."}</p>
       <div class="row-actions">
         {plan ? <button type="button" class="secondary" disabled={busy} onClick={() => open(clonePlan(plan, newId(), new Date().toISOString()), true)}>Editar</button> : null}
         <button type="button" class="secondary" onClick={onSetup}>{plan ? "Armar otra" : "Armar una nueva"}</button>
