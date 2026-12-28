@@ -35,7 +35,7 @@ export function SetupView({ state, onSave, onCancel }: { state: State; onSave: (
   const excluded = settings.excluded ?? [];
 
   function forward() {
-    if (step === 1 && weekdays.length < 2) { setIssue("Elegí al menos dos días: cada músculo rinde más si lo trabajás dos veces por semana."); return; }
+    if (step === 1 && weekdays.length < 2) { setIssue("Elegí al menos dos días: así las series se reparten y cada sesión no se hace eterna."); return; }
     if (step < 2) { setIssue(""); setStep(step + 1); scrollTo(0, 0); return; }
     const years=age.trim()?parseNumber(age):null;
     const cm=height.trim()?parseNumber(height):null;

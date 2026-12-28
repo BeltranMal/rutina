@@ -26,6 +26,8 @@ export function openDb(path) {
     CREATE TABLE IF NOT EXISTS daily (
       profile TEXT NOT NULL, day TEXT NOT NULL, rev INTEGER NOT NULL, json TEXT NOT NULL, PRIMARY KEY (profile, day)
     );
+    -- La última revisión semanal (server/revision.mjs).
+    CREATE TABLE IF NOT EXISTS review (profile TEXT PRIMARY KEY, at TEXT NOT NULL, json TEXT NOT NULL);
     -- Las series en filas, para consultarlas con SQL.
     CREATE VIEW IF NOT EXISTS series AS
       SELECT s.profile, l.key AS slot, json_extract(l.value, '$.at') AS at, r.key + 1 AS serie,
@@ -42,6 +44,7 @@ export function createApp({ db, dist, base = "/rutina/", origins = [] }) {
   const write = db.prepare("INSERT INTO state VALUES (?, ?, ?, ?, ?) ON CONFLICT (profile) DO UPDATE SET rev = excluded.rev, version = excluded.version, saved_at = excluded.saved_at, json = excluded.json");
   const keep = db.prepare("INSERT INTO daily VALUES (?, ?, ?, ?) ON CONFLICT (profile, day) DO UPDATE SET rev = excluded.rev, json = excluded.json");
   const prune = db.prepare("DELETE FROM daily WHERE profile = ? AND day < ?");
+  const review = db.prepare("SELECT json FROM review WHERE profile = ?");
   const root = resolve(dist);
 
   function current(profile) {
@@ -88,6 +91,8 @@ export function createApp({ db, dist, base = "/rutina/", origins = [] }) {
       return send(204);
     }
     if (path === "salud" && req.method === "GET") { read.get("personal"); return send(200, { ok: true }); }
+    const reviewed = path.match(/^revision\/([a-z]+)$/)?.[1];
+    if (reviewed && PROFILES.has(reviewed) && req.method === "GET") return send(200, JSON.parse(review.get(reviewed)?.json ?? "null"));
     const profile = path.match(/^estado\/([a-z]+)$/)?.[1];
     if (!profile || !PROFILES.has(profile)) return send(404, { error: "No existe" });
     if (req.method === "GET") return send(200, current(profile));

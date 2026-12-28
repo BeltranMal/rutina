@@ -13,7 +13,9 @@ export function AdviceCard({ advice, store }: { advice: Advice; store: Store }) 
     <aside class="callout advice" aria-label="Consejo del entrenador">
       <h2>{advice.title}</h2>
       <p>{advice.text}</p>
-      {advice.items?.length ? <ul>{advice.items.map((i) => <li key={i.name}><span>{i.name}</span><b>{i.note}</b></li>)}</ul> : null}
+      {advice.items?.length ? <ul>{advice.items.map((i) => <li key={i.name + i.note}><span>{i.name}{i.why ? <small>{i.why}</small> : null}</span><b>{i.note}</b></li>)}</ul> : null}
+      {advice.links?.length ? <p class="quiet">Estudios: {advice.links.map((l, i) => <>{i ? "; " : ""}<a key={l.url} href={l.url} target="_blank" rel="noreferrer">{l.label}</a></>)}</p> : null}
+      {advice.foot ? <p class="quiet">{advice.foot}</p> : null}
       <div>{advice.options.map((o, i) => <button key={o.label} type="button" class={i === 0 ? "secondary" : "link"} onClick={() => { const now = Date.now(), id = crypto.randomUUID(); store.apply((s) => o.apply(s, now, id)); }}>{o.label}</button>)}</div>
     </aside>
   );

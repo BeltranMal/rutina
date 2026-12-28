@@ -1,6 +1,7 @@
 // Cliente del servidor de datos (server/index.mjs). El teléfono sigue siendo la
 // copia de trabajo: sin servidor la app funciona igual.
 import type { Profile } from "./store.ts";
+import type { Review } from "./review.ts";
 import type { State } from "./state.ts";
 
 /** Subirla si un cliente viejo perdería datos al leer el estado nuevo. */
@@ -34,6 +35,15 @@ export async function pull(profile: Profile, server = serverUrl()): Promise<Remo
   const data: unknown = res.ok ? await res.json() : null;
   if (!isRemote(data)) throw new Error("No es un servidor de Rutina");
   return data;
+}
+
+/** La revisión semanal que dejó el servidor, o null. Es opcional: si falla, la app sigue igual. */
+export async function pullReview(profile: Profile): Promise<Review | null> {
+  try {
+    const res = await fetch(`${serverUrl()}api/revision/${profile}`, { cache: "no-store", signal: AbortSignal.timeout(10_000) });
+    const r = (res.ok ? await res.json() : null) as Review | null;
+    return r && typeof r.id === "string" && typeof r.at === "string" && typeof r.mensaje === "string" && Array.isArray(r.cambios) && Array.isArray(r.estudios) ? r : null;
+  } catch { return null; }
 }
 
 /** Si otro dispositivo guardó antes, devuelve lo que hay para volver a mezclar. */

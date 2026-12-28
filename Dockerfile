@@ -8,6 +8,8 @@ RUN npm run build
 FROM node:22-alpine
 WORKDIR /app
 COPY server ./server
+COPY src ./src
+COPY package.json ./
 COPY --from=build /app/dist ./dist
 RUN mkdir /data && chown node /data
 USER node
