@@ -80,7 +80,8 @@ Push a `main` construye y publica en GitHub Pages (`.github/workflows/deploy.yml
 | `src/app.tsx` y `src/*-view.tsx` | Navegación (por hash) y una vista por pantalla. |
 | `src/exercises3d.ts` | Los 37 modelos 3D: la pose en cada punto del recorrido y la máquina. |
 | `src/body-pose.ts` | De manos, pies y tronco a la rotación de cada hueso. Puro. |
-| `src/body3d.ts`, `src/gym.ts`, `src/stage3d.tsx` | El cuerpo, las piezas de gimnasio y el visor que gira. |
+| `src/body3d.ts`, `src/gym.ts`, `src/stage3d-view.tsx` | El cuerpo, las piezas de gimnasio y el visor que gira. |
+| `src/stage3d.tsx` | Carga lo anterior aparte, sin demorar la app. |
 | `scripts/model/` | Genera `public/model/` y `src/body-rest.ts` (ver [`docs/dibujos.md`](docs/dibujos.md)). |
 | `src/figure.tsx` | Renderer SVG de la figura y la máquina, para ejercicios sin modelo 3D. |
 | `test/` | Los tests. Geometría de las poses, saneado del estado, progresión e historial. |
