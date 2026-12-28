@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { openDb } from "../server/index.mjs";
 // @ts-ignore
 import { keep, request } from "../server/revision.mjs";
-import { advise, alternatives, markPain } from "../src/coach.ts";
+import { advise, alternatives, ceiling, markPain } from "../src/coach.ts";
 import { blankProfile, recordBodyWeight } from "../src/coach-profile.ts";
 import { indexHistory } from "../src/history.ts";
 import { DEFAULT_SETTINGS, estimateMinutes, generatePlan } from "../src/planner.ts";
@@ -55,6 +55,11 @@ test("no suma series con molestia, sin tiempo ni sobre el tope", () => {
   assert.deepEqual(allowedSets(state, short, first, NOW), []);
   const full = { ...plan, days: plan.days.map((d) => ({ ...d, rows: d.rows.map((r) => ({ ...r, sets: r.id === first.id ? 3 : 8 })) })), settings: { ...plan.settings, minutes: 999 } } as unknown as typeof plan;
   assert.deepEqual(allowedSets(state, full, full.days[0].rows[0], NOW), [2]);
+  // Un músculo que solo ayuda también cuenta: tríceps en el tope no deja sumar press.
+  const rows = [{ ...first, id: "a", catalogId: "press-pecho-maquina", sets: 2 }, { ...first, id: "b", catalogId: "triceps-polea", sets: 0 }];
+  const arms = (n: number) => ({ ...plan, days: [{ ...plan.days[0], rows: [rows[0], { ...rows[1], sets: n }] }], settings: { ...plan.settings, minutes: 999 } }) as unknown as typeof plan;
+  const top = ceiling(plan, "Tríceps");
+  assert.deepEqual([allowedSets(state, arms(top - 2), rows[0], NOW), allowedSets(state, arms(top - 1), rows[0], NOW)], [[3], []]);
 });
 
 test("se vuelve a controlar al aceptar y caduca", () => {

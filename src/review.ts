@@ -24,7 +24,7 @@ export function allowedSets(state: State, plan: Plan, row: Row, now: number): nu
   const out: number[] = [];
   if (row.sets > 2) out.push(row.sets - 1);
   const have = new Map(plannedVolume(plan).map((v) => [v.name, v.sets]));
-  const room = MUSCLE_GROUPS.every(([name, m]) => { const credit = setCredit(ex, m); return credit < 1 || have.get(name)! + credit <= ceiling(plan, name); });
+  const room = MUSCLE_GROUPS.every(([name, m]) => { const credit = setCredit(ex, m); return credit === 0 || have.get(name)! + credit <= ceiling(plan, name); });
   const longer = { ...day, rows: day.rows.map((r) => (r.id === row.id ? { ...r, sets: r.sets + 1 } : r)) };
   if (row.sets < 4 && room && !recentPain(state, row.catalogId, now) && estimateMinutes(longer) <= plan.settings.minutes) out.push(row.sets + 1);
   return out;
