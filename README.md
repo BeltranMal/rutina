@@ -96,6 +96,10 @@ El renderer tiene un vocabulario chico de primitivas de máquina —`frame`, `pa
 `ground`— y cada ejercicio se describe con esas piezas más dos poses del
 esqueleto. Agregar una máquina es agregar datos en `program.ts`, no código.
 
+## Entrenar con guía
+
+Inicio → Empezar entrenamiento: una sesión de cuerpo completo, objetivo de repeticiones concreto, dos fotos de referencia y preparación de la máquina. Registrá peso y repeticiones reales, descansá y pasá al siguiente ejercicio. Desde Mi plan se puede editar o crear una rutina; Máquinas permite confirmar equipos reales. Las fotos son referencias generales, no el inventario confirmado de una sede. Las variantes sin fotos se indican expresamente.
+
 ## Lo que falta
 
 - **Los dibujos.** La trayectoria de las articulaciones ya está bien y cada

@@ -14,7 +14,7 @@ import {
 } from "./program.ts";
 import { useStore, type Profile } from "./store.ts";
 import { PlannerView, EquipmentView } from "./planner-view.tsx";
-import { DEFAULT_SETTINGS, catalogIdOf, getMachine, planDays, planExercises, type GymId, type Plan } from "./planner.ts";
+import { DEFAULT_SETTINGS, catalogIdOf, generatePlan, getMachine, planDays, planExercises, type GymId, type Plan } from "./planner.ts";
 import {
   daysSinceExport,
   emptyEntry,
@@ -28,7 +28,7 @@ import {
   type State
 } from "./state.ts";
 
-const ACCENT = "#5b8cff";
+const ACCENT = "#c6f36d";
 const BONE = "#d6d9e2";
 const STEEL = "#565b6d";
 
@@ -562,7 +562,7 @@ export function App() {
 function Workout({ profile, changeProfile }: { profile: Profile; changeProfile: (next: Profile) => void }) {
   const { state, ready, loaded, saveStatus, retry, logSet, setWeight, setRir, setWeek, markExported, replace, saveTrainingPlan, selectPlan, updateInventory } = useStore(profile);
 
-  const [view,setView]=useState<"plan"|"training"|"machines">("plan");
+  const [view,setView]=useState<"home"|"plan"|"training"|"machines">("home");
   const [gym,setGym]=useState<GymId>(DEFAULT_SETTINGS.gym);
   const [chosenDay, setDay] = useState(todayDefaultDay());
   const [openId, setOpenId] = useState<string | null>(null);
@@ -573,7 +573,7 @@ function Workout({ profile, changeProfile }: { profile: Profile; changeProfile: 
   const days=planDays(plan);
   const day=days.some(d=>d.id===chosenDay)?chosenDay:days[0].id;
   const list = planExercises(plan,day);
-  const current = list.find(e=>e.id===openId) ?? list[0];
+
 
   function activate(id:string|null){
     selectPlan(id);
@@ -591,9 +591,8 @@ function Workout({ profile, changeProfile }: { profile: Profile; changeProfile: 
   const kgFor = (ex: Exercise): number => state.weights[ex.id] ?? ex.start;
   const entryFor = (ex: Exercise): SetEntry => state.log[slotKey(week, ex.id)] ?? emptyEntry(ex, kgFor(ex));
   const doneCount = (ex: Exercise) => entryFor(ex).reps.filter((v) => v > 0).length;
+  const current = list.find(e=>e.id===openId) ?? list.find(e=>doneCount(e)<e.sets) ?? list[0];
 
-  const totalSets = list.reduce((a, e) => a + e.sets, 0);
-  const loggedSets = list.reduce((a, e) => a + doneCount(e), 0);
   const summary = sessionSummary(state, day);
   const next = list.find((ex) => doneCount(ex) < ex.sets);
   const activeName = profile === "personal" ? "Mi perfil" : "Pareja";
@@ -605,6 +604,7 @@ function Workout({ profile, changeProfile }: { profile: Profile; changeProfile: 
   }
 
   function onLog(ex: Exercise, index: number, reps: number) {
+    setOpenId(ex.id);
     logSet(ex, index, reps, kgFor(ex));
     const before = entryFor(ex).reps[index] > 0;
     const after = doneCount(ex) + Number(reps > 0) - Number(before);
@@ -613,6 +613,19 @@ function Workout({ profile, changeProfile }: { profile: Profile; changeProfile: 
   }
 
   const dayInfo = days.find((d) => d.id === day)!;
+  // On the home screen, resume the first unfinished session. A completed week
+  // is not reset until the user explicitly starts a new one.
+  const unfinished=days.find(d=>{const rows=planExercises(plan,d.id);return rows.some(e=>doneCount(e)<e.sets)});
+  const homeDay=unfinished??days[0];
+  const homeExercises=plan||Object.keys(state.log).length?planExercises(plan,homeDay.id):planExercises(generatePlan({...DEFAULT_SETTINGS,gym},state.inventory,"preview","2026-01-01"),"dia-1");
+  const startToday=()=>{
+    if(!plan && !Object.keys(state.log).length){
+      const p=generatePlan({...DEFAULT_SETTINGS,gym},state.inventory,crypto.randomUUID().replaceAll("-",""),new Date().toISOString());
+      saveNewPlan(p);return;
+    }
+    if(!unfinished)setWeek(week+1);
+    setDay(homeDay.id);setOpenId(null);setRest(null);setView("training");window.scrollTo({top:0});
+  };
 
   // Sin esto se pinta la semana 1 con los pesos iniciales y salta al valor real
   // cuando resuelve IndexedDB.
@@ -620,157 +633,56 @@ function Workout({ profile, changeProfile }: { profile: Profile; changeProfile: 
   if (!loaded) return <main class="min-h-screen bg-[#08080b] p-6 text-[#e6e8ef]"><h1 class="text-xl font-semibold">No pudimos leer tu historial</h1><p class="my-4 text-[#9296a8]">No vamos a sobrescribirlo. Probá de nuevo.</p><button type="button" onClick={retry} class="rounded-lg bg-[#5b8cff] px-4 py-3 text-[#08080b]">Reintentar</button></main>;
 
   return (
-    <main class="min-h-screen bg-[#08080b] pb-36 font-sans text-[#e6e8ef] sm:pb-24">
-      <header class="sticky top-0 z-20 border-b border-[#23252f] bg-[#08080b]/90 backdrop-blur">
-        <div class="mx-auto flex max-w-[1240px] items-baseline justify-between px-4 pb-2.5 pt-3.5">
-          <div class="font-mono text-[13px] font-semibold uppercase tracking-[0.18em]">
-            Rutina<span class="text-[#5b8cff]">.</span>
-          </div>
-          <div class="flex items-center gap-2">
-            {view==="training"?<div class="flex items-center gap-1 font-mono text-[11px] tracking-[0.08em] text-[#8a90a4]">
-              <button
-                type="button"
-                class="h-9 w-9 rounded border border-[#2e3140] leading-none text-[#9296a8] hover:border-[#5b8cff] hover:text-[#5b8cff]"
-                aria-label="Semana anterior"
-                onClick={() => { setWeek(Math.max(1, week - 1)); setRest(null); }}
-              >
-                −
-              </button>
-              <span>
-                SEMANA <b class="font-medium text-[#9296a8]">{week}</b>
-              </span>
-              <button
-                type="button"
-                class="h-9 w-9 rounded border border-[#2e3140] leading-none text-[#9296a8] hover:border-[#5b8cff] hover:text-[#5b8cff]"
-                aria-label="Semana siguiente"
-                onClick={() => { setWeek(week + 1); setRest(null); }}
-              >
-                +
-              </button>
-            </div>:null}
-            <DataMenu state={state} profile={profile} onReplace={replace} onExported={markExported} />
-          </div>
+    <main class="fitness-app min-h-screen pb-36 font-sans text-[#f7f8f4] sm:pb-24">
+      <header class="fitness-header sticky top-0 z-20">
+        <div class="mx-auto flex max-w-[920px] items-center justify-between px-5 py-3">
+          <button class="brand" onClick={()=>{setView("home");setRest(null);window.scrollTo({top:0})}} aria-label="Inicio de Rutina">rutina<span>.</span></button>
+          <div class="flex items-center gap-3"><span role="status" class="text-[11px] text-[#a5aaa0]">{saveStatus === "saving" ? "Guardando…" : saveStatus === "saved" ? "✓ Guardado local" : "Sin guardar"}</span><DataMenu state={state} profile={profile} onReplace={replace} onExported={markExported}/></div>
         </div>
-
-        <div class="mx-auto flex max-w-[1240px] items-center justify-between gap-2 px-4 pb-2">
-          <div class="flex rounded-lg border border-[#2e3140] bg-[#101118] p-0.5" aria-label="Perfil local">
-            {(["personal", "pareja"] as const).map((p) => <button key={p} type="button" aria-pressed={p === profile} disabled={p !== profile && saveStatus === "saving"} onClick={() => {
-              if (p === profile || saveStatus === "saving") return;
-              if (saveStatus === "error" && !confirm("Hay cambios sin guardar. ¿Cambiar de perfil igual?")) return;
-              changeProfile(p);
-            }} class={"rounded-md px-3 py-2 text-[12px] font-medium disabled:cursor-wait disabled:opacity-50 " + (p === profile ? "bg-[#5b8cff] text-[#08080b]" : "text-[#9296a8]")}>{p === "personal" ? "Mi perfil" : "Pareja"}</button>)}
+        <div class="mx-auto flex max-w-[920px] items-center justify-between px-5 pb-3">
+          <div class="flex rounded-full bg-[#20241f] p-1" aria-label="Perfil local">
+            {(["personal","pareja"] as const).map(p=><button key={p} type="button" aria-pressed={p===profile} disabled={p!==profile&&saveStatus==="saving"} onClick={()=>{if(p===profile||saveStatus==="saving")return;if(saveStatus==="error"&&!confirm("Hay cambios sin guardar. ¿Cambiar de perfil igual?"))return;changeProfile(p)}} class={"rounded-full px-4 py-2 text-xs font-semibold "+(p===profile?"bg-[#c6f36d] text-[#18200a]":"text-[#a5aaa0]")}>{p==="personal"?"Mi perfil":"Pareja"}</button>)}
           </div>
-          <span role="status" class="text-[11px] text-[#9296a8]">{saveStatus === "saving" ? "Guardando…" : saveStatus === "saved" ? "✓ Guardado local" : "Sin guardar"}</span>
+          {view==="training"?<details class="week-menu"><summary>Semana {week}</summary><div><button aria-label="Semana anterior" onClick={()=>{setWeek(Math.max(1,week-1));setRest(null);setOpenId(null)}}>Anterior</button><button aria-label="Semana siguiente" onClick={()=>{setWeek(week+1);setRest(null);setOpenId(null)}}>Siguiente</button></div></details>:<span class="text-xs text-[#a5aaa0]">Tu entrenamiento</span>}
         </div>
-        <nav class="mx-auto flex max-w-[1240px] gap-2 px-4 pb-2" aria-label="Navegación principal">
-          {([["plan","Mi plan"],["training","Entrenar"],["machines","Máquinas"]] as const).map(([id,name])=><button key={id} type="button" aria-pressed={view===id} class={"flex-1 rounded-lg px-2 py-2.5 text-sm font-semibold "+(view===id?"bg-[#5b8cff] text-[#08080b]":"bg-[#191d29] text-[#a7acbf]")} onClick={()=>{if(id==="machines"&&plan)setGym(plan.settings.gym);setView(id);setRest(null);window.scrollTo({top:0})}}>{name}</button>)}
+        <nav class="fitness-nav mx-auto max-w-[920px]" aria-label="Navegación principal">
+          {([["home","Hoy"],["plan","Mi plan"],["machines","Máquinas"]] as const).map(([id,name])=><button key={id} type="button" aria-pressed={view===id||(id==="home"&&view==="training")} onClick={()=>{if(id==="machines"&&plan)setGym(plan.settings.gym);setView(id);setRest(null);window.scrollTo({top:0})}}>{name}</button>)}
         </nav>
-        {view==="training"?<div class="mx-auto flex max-w-[1240px] px-2.5" role="tablist">
-          {days.map((d) => (
-            <button
-              key={d.id}
-              type="button"
-              role="tab"
-              aria-selected={d.id === day}
-              class={
-                "flex-1 border-b-2 px-1.5 pb-3 pt-2.5 text-center " +
-                (d.id === day
-                  ? "border-[#5b8cff] text-[#e6e8ef]"
-                  : "border-transparent text-[#8a90a4] hover:text-[#9296a8]")
-              }
-              onClick={() => {
-                setDay(d.id);
-                setOpenId(planExercises(plan,d.id)[0]?.id??null);
-                setRest(null);
-              }}
-            >
-              <div class="font-mono text-[12px] font-semibold tracking-[0.12em]">{d.short}</div>
-              <div class="mt-0.5 text-[10.5px] opacity-75">{d.focus}</div>
-            </button>
-          ))}
-        </div>:null}
+        {view==="training"?<div class="fitness-days mx-auto max-w-[920px]" role="tablist">{days.map((d,i)=><button key={d.id} role="tab" aria-selected={d.id===day} onClick={()=>{setDay(d.id);setOpenId(null);setRest(null)}}>Día {i+1}</button>)}</div>:null}
       </header>
 
       {saveStatus === "error" ? <div role="alert" class="mx-auto mt-3 flex max-w-[1208px] flex-wrap items-center justify-between gap-2 rounded-lg border border-[#d9a441] bg-[#d9a441]/10 p-3 text-[#e6e8ef]"><span>Los últimos cambios no se guardaron. Exportá un JSON antes de cerrar.</span><button type="button" onClick={retry} class="rounded-md border px-3 py-2">Reintentar guardado</button></div> : null}
-      <div hidden={view!=="plan"}><PlannerView state={state} save={saveNewPlan} activate={activate} gym={gym} onGym={setGym} onEquipment={()=>{setView("machines");window.scrollTo({top:0})}}/></div>
+      <div hidden={view!=="plan"}><PlannerView key={state.activePlan??"legacy"} state={state} save={saveNewPlan} activate={activate} gym={gym} onGym={setGym} onEquipment={()=>{setView("machines");window.scrollTo({top:0})}}/></div>
       {view==="machines"? <EquipmentView inventory={state.inventory} onChange={updateInventory} gym={gym} onGym={setGym}/> : null}
+      {view==="home"?<section class="fitness-home mx-auto max-w-[760px] px-5 pt-7">
+        <div class="eyebrow">TU ENTRENAMIENTO</div>
+        <h1>Vamos a entrenar.</h1>
+        <p class="intro">{plan?plan.name:"Ganar músculo"} · {plan?plan.days.length:3} días por semana</p>
+        <div class="hero-workout">
+          <div class="eyebrow">{plan&&!unfinished?"SEMANA COMPLETADA":"PRÓXIMA SESIÓN"}</div>
+          <h2>{plan?homeDay.focus:"Cuerpo completo"}</h2>
+          <p>{homeExercises.length} ejercicios · Principalmente máquinas</p>
+          <div class="hero-photos">{homeExercises.slice(0,3).map(ex=><div key={ex.id}>{ex.hasReference!==false?<img src={import.meta.env.BASE_URL+"ref/"+catalogIdOf(ex)+"-0.webp"} alt={ex.name}/>:<span>{ex.name}</span>}</div>)}</div>
+          <button class="action-main" onClick={startToday}>{plan&&!unfinished?"Empezar nueva semana":plan?"Continuar entrenamiento":"Empezar entrenamiento"} <span>→</span></button>
+        </div>
+        <p class="intro">Seguí las fotos, hacé las repeticiones y registrá cada serie.</p>
+        <h2 class="section-title">Lo que vas a hacer</h2>
+        <div class="exercise-list">{homeExercises.map((e,i)=><div class="exercise-row" key={e.id}>{e.hasReference!==false?<img src={import.meta.env.BASE_URL+"ref/"+catalogIdOf(e)+"-0.webp"} alt=""/>:<div class="photo-placeholder">{i+1}</div>}<div><strong>{e.name}</strong><small>{e.sets} series de {targetReps(e)} repeticiones</small></div><span>{i+1}</span></div>)}</div>
+        <p class="intro text-xs mt-4">Las fotos son referencias generales. Confirmá las máquinas disponibles en tu gimnasio.</p>
+        <button class="secondary-action mt-5" onClick={()=>setView("plan")}>Cambiar o crear mi rutina</button>
+      </section>:null}
       {view==="training"? <>
-      {plan?<div class="mx-auto max-w-[1240px] px-4 pt-3"><p class="text-xs text-[#a7acbf]">{plan.name} · Semana {week}{plan.provisional?" · Equipos por verificar":""}</p></div>:null}
-      <section class="mx-auto max-w-[1240px] px-4 pt-4" aria-label="Resumen del entrenamiento">
-        <div class="rounded-2xl border border-[#2e3140] bg-[#11131b] p-4 sm:p-5">
-          <div class="flex flex-wrap items-center justify-between gap-3">
-            <div><p class="text-[11px] uppercase tracking-widest text-[#9296a8]">{activeName} · {dayInfo.name}</p><h1 class="mt-1 text-[22px] font-semibold">{summary.total > 0 && summary.sets === summary.total ? "¡Entrenamiento completo!" : dayInfo.focus}</h1></div>
-            <div class="font-mono text-[23px] font-semibold text-[#5b8cff]">{summary.sets}<span class="text-[15px] text-[#9296a8]">/{summary.total}</span></div>
-          </div>
-          <div aria-label="Series completadas" role="progressbar" aria-valuenow={summary.sets} aria-valuemax={summary.total} aria-valuemin={0} class="my-3 h-2 overflow-hidden rounded-full bg-[#2e3140]"><div class="h-full rounded-full bg-[#5b8cff]" style={{ width: (summary.total ? 100 * summary.sets / summary.total : 0) + "%" }} /></div>
-          <div class="grid grid-cols-3 gap-2 text-[11px] text-[#9296a8]">
-            <div><b class="block text-[17px] text-[#e6e8ef]">{summary.finished}/{summary.exercises}</b>Ejercicios</div>
-            <div><b class="block text-[17px] text-[#e6e8ef]">{summary.reps}</b>Reps</div>
-            <div><b class="block text-[17px] text-[#e6e8ef]">{summary.volume.toLocaleString("es-AR")}</b>kg acumulados</div>
-          </div>
-          {next ? <button type="button" onClick={() => selectExercise(next.id)} class="mt-4 flex w-full items-center justify-between gap-3 rounded-xl bg-[#5b8cff] px-4 py-3 text-left font-semibold text-[#08080b]"><span><span class="block text-[10px] uppercase tracking-wider opacity-70">Continuar entrenamiento</span>{next.name}</span><span aria-hidden="true">→</span></button> : <p class="mt-3 text-[#3fb98a]">{summary.total>0?"Todas las series registradas. Buen trabajo.":"Este día todavía no tiene ejercicios."}</p>}
-        </div>
+      <section class="mx-auto max-w-[920px] px-5 pt-5" aria-label="Resumen del entrenamiento">
+        <div class="flex items-center justify-between gap-3"><div><div class="eyebrow">{dayInfo.name} · {activeName}</div><h1 class="training-heading">{summary.total>0&&summary.sets===summary.total?"¡Terminaste!":dayInfo.focus}</h1></div><span class="progress-pill">{summary.finished} de {summary.exercises}</span></div>
+        <div aria-label="Series completadas" role="progressbar" aria-valuenow={summary.sets} aria-valuemax={summary.total} aria-valuemin={0} class="my-3 h-2 overflow-hidden rounded-full bg-[#343b2e]"><div class="h-full rounded-full bg-[#c6f36d]" style={{width:(summary.total?100*summary.sets/summary.total:0)+"%"}}/></div>
+        <div class="flex items-center justify-between text-xs text-[#a5aaa0]"><span>{summary.sets} de {summary.total} series hechas</span><button class="underline" onClick={()=>setView("home")}>Ver inicio</button></div>
       </section>
-      <div class="mx-auto grid max-w-[1240px] gap-5 p-4 md:grid-cols-[330px_1fr] md:items-start">
-        <div class="min-w-0 md:sticky md:top-[210px]">
-          <div class="mb-3 flex flex-wrap gap-3 font-mono text-[10.5px] uppercase tracking-[0.06em] text-[#8a90a4]">
-            <span>{dayInfo.name}</span>
-            <span>·</span>
-            <span>{dayInfo.focus}</span>
-            <span>·</span>
-            <span>
-              <b class="font-medium text-[#9296a8]">{loggedSets}</b>/{totalSets} series
-            </span>
-          </div>
-
-          <div class="flex snap-x gap-2 overflow-x-auto pb-2 md:flex-col md:overflow-visible md:pb-0" aria-label="Ejercicios de la sesión">
-            {list.map((ex, i) => {
-              const reps = entryFor(ex).reps;
-              const n = reps.filter((v) => v > 0).length;
-              const done = n >= ex.sets;
-              const active = current && ex.id === current.id;
-              return (
-                <button
-                  key={ex.id}
-                  type="button"
-                  class={
-                    "grid w-[min(76vw,260px)] shrink-0 snap-start grid-cols-[26px_1fr_auto] items-center gap-3 rounded-lg border p-3 text-left md:w-full " +
-                    (active ? "border-[#5b8cff] bg-[#16171d]" : "border-[#23252f] bg-[#0f1014] hover:border-[#2e3140]")
-                  }
-                  onClick={() => selectExercise(ex.id)}
-                >
-                  <span class={"font-mono text-[11px] " + (active ? "text-[#5b8cff]" : "text-[#8a90a4]")}>
-                    {String(i + 1).padStart(2, "0")}
-                  </span>
-                  <span>
-                    <span class={"block text-[13.5px] font-medium leading-tight " + (done ? "text-[#9296a8]" : "")}>
-                      {ex.name}
-                    </span>
-                    <span class="mt-1 block font-mono text-[10.5px] tracking-[0.04em] text-[#8a90a4]">
-                      {ex.sets}×{ex.repMin}-{ex.repMax} · {kgFor(ex)} kg
-                    </span>
-                  </span>
-                  <span class="flex items-center gap-1.5">
-                    {done ? <span class="font-mono text-[13px] text-[#3fb98a]">✓</span> : null}
-                    <span class="flex gap-[3px]">
-                      {reps.map((v, k) => (
-                        <span
-                          key={k}
-                          class={
-                            "h-3.5 w-[5px] rounded-sm border " +
-                            (v > 0 ? "border-[#5b8cff] bg-[#5b8cff]" : "border-[#2e3140] bg-[#1d1f27]")
-                          }
-                        />
-                      ))}
-                    </span>
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        <div ref={detailRef} class="scroll-mt-56 min-w-0">
+      <div class="mx-auto grid max-w-[920px] gap-4 px-5 py-5 md:grid-cols-[260px_1fr] md:items-start">
+        <details class="session-list">
+          <summary>Ver todos los ejercicios ({list.length})</summary>
+          <div class="exercise-list" aria-label="Ejercicios de la sesión">{list.map((ex,i)=><button key={ex.id} class={"exercise-row "+(current?.id===ex.id?"selected":"")} onClick={()=>selectExercise(ex.id)}>{ex.hasReference!==false?<img src={import.meta.env.BASE_URL+"ref/"+catalogIdOf(ex)+"-0.webp"} alt=""/>:<span class="photo-placeholder">{i+1}</span>}<div><strong>{ex.name}</strong><small>{doneCount(ex)}/{ex.sets} series</small></div><span>{doneCount(ex)>=ex.sets?"✓":"→"}</span></button>)}</div>
+        </details>
+        <div ref={detailRef} class="scroll-mt-44 min-w-0">
         {current ? (
           <Detail
             ex={current}
@@ -822,159 +734,42 @@ function Detail(props: {
   const sameLoad = previous && previous.kg.every((v, i) => (previous.reps[i] > 0 ? v === kg : true));
   const priorEffort=previous?.rir?.filter((r):r is number=>typeof r==="number")??[];
   const prog = progressionFor(ex, kg, sameLoad && !priorEffort.some(r=>r<2) ? previous.reps : undefined);
-  const options: number[] = [];
-  for (let r = Math.max(1, ex.repMin - 2); r <= ex.repMax + 2; r++) options.push(r);
-  const nextSet = reps.filter((v) => v > 0).length + 1;
-
-  return (
-    <div class="overflow-hidden rounded-xl border border-[#23252f] bg-[#0f1014]">
-      <div class="border-b border-[#23252f] px-5 pb-3.5 pt-4">
-        <h2 class="text-[19px] font-semibold tracking-tight">{ex.name}</h2>
-        <div class="mt-2 flex flex-wrap gap-1.5">
-          {ex.primary.map((m) => (
-            <span
-              key={m}
-              class="rounded-full border border-[#5b8cff]/40 bg-[#5b8cff]/10 px-2 py-0.5 font-mono text-[9.5px] uppercase tracking-[0.09em] text-[#5b8cff]"
-            >
-              {MUSCLE[m][1]}
-            </span>
-          ))}
-          {ex.secondary.map((m) => (
-            <span
-              key={m}
-              class="rounded-full border border-[#2e3140] px-2 py-0.5 font-mono text-[9.5px] uppercase tracking-[0.09em] text-[#8a90a4]"
-            >
-              {MUSCLE[m][1]}
-            </span>
-          ))}
-        </div>
-      </div>
-
-      <div class="border-b border-[#23252f] px-5 py-4">
-        <div class="mb-2.5 font-mono text-[9.5px] uppercase tracking-[0.16em] text-[#8a90a4]">
-          Serie {Math.min(nextSet, ex.sets)} de {ex.sets} · descanso {formatRest(ex.rest)}
-        </div>
-
-        <div class="mb-3.5 flex items-center gap-2.5">
-          <div class="flex items-center overflow-hidden rounded-lg border border-[#2e3140]">
-            <button
-              type="button"
-              class="h-11 w-11 text-[#9296a8] hover:bg-[#1d1f27] hover:text-[#5b8cff]"
-              aria-label="Bajar peso"
-              onClick={() => props.onWeight(Math.max(0, kg - ex.inc))}
-            >
-              −
-            </button>
-            <input aria-label="Peso en kg" class="w-16 border-x border-[#2e3140] bg-[#16171d] py-2 text-center font-mono text-[15px] font-semibold" type="number" min={0} max={1000} step={0.5} value={kg} onChange={e=>props.onWeight(Number(e.currentTarget.value))}/>
-            <button
-              type="button"
-              class="h-11 w-11 text-[#9296a8] hover:bg-[#1d1f27] hover:text-[#5b8cff]"
-              aria-label="Subir peso"
-              onClick={() => props.onWeight(kg + ex.inc)}
-            >
-              +
-            </button>
-          </div>
-          <span class="font-mono text-[11px] text-[#8a90a4]">KG</span>
-          <span class={"text-[12px] leading-snug " + (prog.canGoUp ? "text-[#3fb98a]" : "text-[#9296a8]")}>
-            {ex.catalogId&&kg===0?"Elegí tu carga inicial con buena técnica.":prog.text+" (si te quedan 2–3 reps en reserva)"}
-          </span>
-        </div>
-
-        <div class="flex flex-col gap-1.5">
-          {reps.map((value, i) => (
-            <div
-              key={i}
-              class={
-                // scroll-mb reserva el alto de la barra de descanso al hacer scroll
-                // hacia una serie, para que nunca quede tapada por el timer.
-                "grid scroll-mb-28 grid-cols-[30px_1fr_auto] items-center gap-2.5 rounded-lg border p-2 sm:scroll-mb-6 " +
-                (value > 0 ? "border-[#3fb98a]/30 bg-[#3fb98a]/5" : "border-[#23252f] bg-[#16171d]")
-              }
-            >
-              <span class="font-mono text-[10px] tracking-[0.08em] text-[#8a90a4]">S{i + 1}</span>
-              {value > 0 ? (
-                <span class="font-mono text-[12.5px]">
-                  {value} reps <span class="text-[#8a90a4]">× {entry.kg[i]} kg</span>
-                  <label class="mt-1 flex items-center gap-1 text-[10px] text-[#a7acbf]">RIR
-                    <select aria-label={"Repeticiones en reserva serie "+(i+1)} class="rounded border border-[#373c4a] bg-[#161922] p-1 text-[11px]" value={entry.rir?.[i]??""} onChange={e=>props.onRir(i,e.currentTarget.value===""?null:Number(e.currentTarget.value))}>
-                      <option value="">–</option>{[0,1,2,3,4,5].map(n=><option key={n} value={n}>{n===5?"5+":n}</option>)}
-                    </select><span class="hidden sm:inline">reps en reserva</span>
-                  </label>
-                </span>
-              ) : (
-                <span class="flex flex-wrap gap-1">
-                  {options.map((r) => (
-                    <button
-                      key={r}
-                      type="button"
-                      class="h-11 min-w-[40px] rounded-md border border-[#2e3140] px-1.5 font-mono text-[12px] text-[#9296a8] hover:border-[#5b8cff] hover:text-[#5b8cff]"
-                      onClick={() => props.onLog(ex, i, r)}
-                    >
-                      {r}
-                    </button>
-                  ))}
-                </span>
-              )}
-              {value > 0 ? (
-                <button
-                  type="button"
-                  class="font-mono text-[10px] tracking-[0.06em] text-[#8a90a4] hover:text-[#e6e8ef]"
-                  onClick={() => props.onLog(ex, i, 0)}
-                >
-                  DESHACER
-                </button>
-              ) : (
-                <span />
-              )}
-            </div>
-          ))}
-        </div>
-      </div>
-
-      {nextSet > ex.sets ? <div class="border-b border-[#23252f] px-5 py-4">
-        <p class="mb-2 font-medium text-[#3fb98a]">✓ Ejercicio completado</p>
-        {props.nextExercise ? <button type="button" onClick={() => props.onNext(props.nextExercise!.id)} class="w-full rounded-xl bg-[#5b8cff] px-4 py-3 text-left font-semibold text-[#08080b]">Siguiente: {props.nextExercise.name} →</button> : <p class="text-sm text-[#9296a8]">Sesión terminada. Revisá el resumen para ver tu progreso.</p>}
-      </div> : null}
-      <details class="border-b border-[#23252f]">
-        <summary class="cursor-pointer px-5 py-4 font-medium text-[#9296a8]">Ver técnica y máquina</summary>
-        {props.machine?.photo?<figure class="m-4"><img src={props.machine.photo} alt="Tu máquina del gimnasio" class="max-h-80 w-full rounded-xl object-contain"/><figcaption class="mt-2 text-xs text-[#a7acbf]">Foto de tu gimnasio{props.machine.model?" · "+props.machine.model:""}</figcaption></figure>:null}
-        {ex.hasReference!==false?<><MovementStage ex={ex} /><RealPhotos ex={ex} /></>:<p class="px-5 py-3 text-sm text-[#a7acbf]">Agregá la foto de este equipo desde Máquinas. No usamos el dibujo de otro modelo.</p>}
-      </details>
-      <History rows={props.history} />
-
-      <div class="border-b border-[#23252f] px-5 py-4">
-        <div class="mb-2.5 font-mono text-[9.5px] uppercase tracking-[0.16em] text-[#8a90a4]">Cómo se hace</div>
-        <ul class="flex flex-col gap-2">
-          {ex.cues.map((c) => (
-            <li key={c} class="relative pl-4 text-[13.5px] leading-relaxed">
-              <span class="absolute left-0 top-2 h-[5px] w-[5px] rounded-full bg-[#9d7bff]" />
-              {c}
-            </li>
-          ))}
-        </ul>
-      </div>
-
-      <div class="border-b border-[#23252f] px-5 py-4">
-        <div class="mb-2.5 font-mono text-[9.5px] uppercase tracking-[0.16em] text-[#8a90a4]">Preparar la máquina</div>
-        <p class="text-[13px] leading-relaxed text-[#9296a8]">{ex.setup}</p>
-      </div>
-
-      {ex.alt ? (
-        <div class="border-b border-[#23252f] px-5 py-4">
-          <div class="mb-2.5 font-mono text-[9.5px] uppercase tracking-[0.16em] text-[#8a90a4]">Por qué este</div>
-          <p class="text-[13px] leading-relaxed text-[#9296a8]">{ex.alt}</p>
-        </div>
-      ) : null}
-
-      <div class="px-5 py-4">
-        <div class="flex items-start gap-2.5 rounded-lg border border-[#d9a441]/20 bg-[#d9a441]/5 px-3 py-2.5">
-          <b class="flex-none pt-0.5 font-mono text-[10px] uppercase tracking-[0.1em] text-[#d9a441]">Error</b>
-          <span class="text-[13px] leading-relaxed text-[#9296a8]">{ex.error}</span>
-        </div>
-      </div>
+  const nextIndex=reps.findIndex(v=>v===0);
+  const [actual,setActual]=useState(targetReps(ex));
+  const logRef=useRef<HTMLDivElement>(null);
+  useEffect(()=>setActual(targetReps(ex)),[ex.id,nextIndex]);
+  return <article class="guided-card">
+    <div class="guided-title">
+      <div class="eyebrow">{ex.primary.map(m=>MUSCLE[m]?.[1]).filter(Boolean).join(" · ")}</div>
+      <h2>{ex.name}</h2>
+      <div class="prescription"><div><strong>{ex.sets}</strong><span>series</span></div><div><strong>{targetReps(ex)}</strong><span>repeticiones</span></div><div><strong>{formatRest(ex.rest)}</strong><span>descanso</span></div></div>
     </div>
-  );
+    {props.machine?.photo?<figure class="machine-real"><img src={props.machine.photo} alt="Tu máquina del gimnasio"/><figcaption>Tu máquina{props.machine.model?" · "+props.machine.model:""}</figcaption></figure>:null}
+    <div class="visual-guide">
+      <h3>Así se hace</h3>
+      {ex.hasReference!==false?<><div class="movement-pair">{[0,1].map(n=><figure key={n}><img src={import.meta.env.BASE_URL+"ref/"+catalogIdOf(ex)+"-"+n+".webp"} alt={ex.name+" — "+ex.labels[n]} width={640} height={640}/><figcaption>{n===0?"1. Posición inicial":"2. Movimiento"}</figcaption></figure>)}</div><p class="caption">Fotos orientativas; el modelo de tu gimnasio puede variar.</p><details class="animation-toggle"><summary>Ver movimiento animado</summary><MovementStage ex={ex}/></details></>:<p class="caption">Todavía no hay foto de referencia para esta variante. Mirá la explicación y la placa de la máquina.</p>}
+      <div class="setup"><strong>Preparación</strong><p>{ex.setup}</p></div>
+      <ol class="cue-list">{ex.cues.map((c,i)=><li key={c}><span>{i+1}</span>{c}</li>)}</ol>
+      <p class="avoid"><strong>Evitá:</strong> {ex.error}</p>
+      <button class="secondary-action mt-4" onClick={()=>logRef.current?.scrollIntoView({block:"start",behavior:"smooth"})}>Ir a registrar mi serie</button>
+    </div>
+    <div class="log-panel scroll-mt-48" ref={logRef}>
+      <h3>{nextIndex<0?"¡Ejercicio completado!":"Serie "+(nextIndex+1)+" de "+ex.sets}</h3>
+      {nextIndex>=0?<><p class="coach-note">Hacé <b>{targetReps(ex)} repeticiones</b> con buena técnica. Elegí un peso que te permita hacer 2 o 3 más; si no llegás, anotá las que hiciste.</p>
+      <label class="field-label" for="weight">Peso que estás usando</label>
+      <div class="stepper"><button aria-label="Bajar peso" onClick={()=>props.onWeight(Math.max(0,kg-ex.inc))}>−</button><div><input id="weight" aria-label="Peso en kg" type="number" min={0} max={1000} step={0.5} value={kg} onChange={e=>props.onWeight(Number(e.currentTarget.value))}/><span>kg</span></div><button aria-label="Subir peso" onClick={()=>props.onWeight(kg+ex.inc)}>+</button></div>
+      <p class="caption">{kg===0?"Elegí una carga liviana para empezar.":prog.text}</p>
+      <label class="field-label" for="actual-reps">Repeticiones que hiciste</label>
+      <div class="stepper"><button aria-label="Una repetición menos" onClick={()=>setActual(v=>Math.max(1,v-1))}>−</button><div><input id="actual-reps" aria-label="Repeticiones que hiciste" type="number" min={1} max={300} value={actual} onInput={e=>setActual(Math.max(1,Math.min(300,Math.floor(Number(e.currentTarget.value)||1))))}/><span>reps</span></div><button aria-label="Una repetición más" onClick={()=>setActual(v=>Math.min(300,v+1))}>+</button></div>
+      <button class="action-main mt-4" onClick={()=>props.onLog(ex,nextIndex,actual)}>Registrar serie <span>✓</span></button></>:props.nextExercise?<button class="action-main mt-4" onClick={()=>props.onNext(props.nextExercise!.id)}>Siguiente ejercicio <span>→</span></button>:<p class="coach-note">Revisá tu sesión o volvé al inicio.</p>}
+      {reps.some(v=>v>0)?<details class="completed-details"><summary>Series registradas ({reps.filter(v=>v>0).length})</summary>{reps.map((v,i)=>v>0?<div class="completed-row" key={i}><div><strong>Serie {i+1}</strong><small>{v} reps · {entry.kg[i]} kg</small><label class="caption">¿Cuántas más podías hacer? <select aria-label={"Repeticiones en reserva serie "+(i+1)} value={entry.rir?.[i]??""} onChange={e=>props.onRir(i,e.currentTarget.value===""?null:Number(e.currentTarget.value))}><option value="">Opcional</option>{[0,1,2,3,4,5].map(n=><option key={n} value={n}>{n===5?"5+":n}</option>)}</select></label></div><button onClick={()=>props.onLog(ex,i,0)}>Deshacer</button></div>:null)}</details>:null}
+    </div>
+    <History rows={props.history}/>
+  </article>;
+}
+
+function targetReps(ex:Exercise):number {
+  return Math.round((ex.repMin+ex.repMax)/2);
 }
 
 /* ------------------------------------------------------------------ */
@@ -1091,53 +886,6 @@ function DataMenu(props: { state: State; profile: Profile; onReplace: (next: Sta
  * gimnasio, así que van cerradas por defecto y solo se descargan si las abrís.
  * El service worker las guarda al vuelo, así que una vez vistas quedan offline.
  */
-function RealPhotos(props: { ex: Exercise }) {
-  const { ex } = props;
-  const [open, setOpen] = useState(false);
-
-  useEffect(() => setOpen(false), [ex.id]);
-
-  return (
-    <div class="border-b border-[#23252f] px-5 py-4">
-      <button
-        type="button"
-        class="flex w-full items-center justify-between font-mono text-[9.5px] uppercase tracking-[0.16em] text-[#8a90a4] hover:text-[#9296a8]"
-        aria-expanded={open}
-        onClick={() => setOpen(!open)}
-      >
-        <span>Foto de la máquina</span>
-        <span class="text-[13px] leading-none">{open ? "−" : "+"}</span>
-      </button>
-
-      {open ? (
-        <>
-          <div class="mt-3 grid grid-cols-2 gap-2">
-            {[0, 1].map((n) => (
-              <figure key={n} class="m-0">
-                <img
-                  src={import.meta.env.BASE_URL + "ref/" + catalogIdOf(ex) + "-" + n + ".webp"}
-                  alt={ex.name + ", " + ex.labels[n].toLowerCase()}
-                  width={640}
-                  height={640}
-                  loading="lazy"
-                  decoding="async"
-                  class="block aspect-square w-full rounded-lg border border-[#23252f] object-cover"
-                />
-                <figcaption class="mt-1.5 font-mono text-[9.5px] uppercase tracking-[0.1em] text-[#8a90a4]">
-                  {ex.labels[n]}
-                </figcaption>
-              </figure>
-            ))}
-          </div>
-          <p class="mt-2.5 text-[11.5px] leading-relaxed text-[#8a90a4]">
-            Referencia del movimiento, no de tu gimnasio: la máquina de la foto puede ser otra.
-          </p>
-        </>
-      ) : null}
-    </div>
-  );
-}
-
 /* ------------------------------------------------------------------ */
 /* Historial                                                           */
 /* ------------------------------------------------------------------ */

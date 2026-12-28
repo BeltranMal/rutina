@@ -38,7 +38,7 @@ export function EquipmentView(props:{inventory:Inventory; onChange:(v:Inventory)
   return <div class="mx-auto max-w-4xl space-y-4 px-4 py-5">
     <section class={card}>
       <p class="text-xs font-semibold uppercase tracking-widest text-[#5b8cff]">Tu gimnasio</p>
-      <h1 class="mt-2 text-2xl font-semibold">Máquinas reales, no supuestas</h1>
+      <h1 class="mt-2 text-2xl font-semibold">Máquinas de tu gimnasio</h1>
       <p class="mt-2 text-sm leading-relaxed text-[#a7acbf]">Confirmá cuáles hay en tu sede. La rutina puede limitarse a esas máquinas. Las fotos quedan en este dispositivo: no se identifican automáticamente; elegí la máquina correspondiente.</p>
       <label class="mt-4 block"><span class={label}>Sede</span><select class={input} value={props.gym} onChange={e=>props.onGym(e.currentTarget.value as GymId)}>{GYMS.map(g=><option key={g.id} value={g.id}>{g.name}</option>)}</select></label>
       <div class="mt-3 rounded-xl border border-[#394356] bg-[#171e2d] p-3 text-sm leading-relaxed">
@@ -113,17 +113,17 @@ export function PlannerView(props:{state:State;save:(plan:Plan)=>void;activate:(
   return <div class="mx-auto max-w-4xl space-y-4 px-4 py-5">
     <section class={card+" overflow-hidden"}>
       <p class="text-xs font-semibold uppercase tracking-widest text-[#8db1ff]">Tu entrenador</p>
-      <h1 class="mt-2 max-w-xl text-3xl font-semibold leading-tight">Una rutina pensada para vos.</h1>
-      <p class="mt-3 text-sm leading-relaxed text-[#a7acbf]">Elegí objetivo, tiempo y máquinas. Te propongo un plan que podés editar entero antes de empezar. No fija pesos sin conocer tu nivel.</p>
+      <h1 class="mt-2 max-w-xl text-3xl font-semibold leading-tight">Tu rutina</h1>
+      <p class="mt-3 text-sm leading-relaxed text-[#a7acbf]">Ya tenés una propuesta para ganar músculo. Cambiala solo si querés.</p>
       <div class="mt-5 rounded-xl border border-[#405781] bg-[#19243b] p-4">
         <p class="text-xs font-semibold uppercase tracking-wider text-[#8db1ff]">{draft?"Tu propuesta inicial":active?"Tu plan activo":"Empezá a entrenar"}</p>
         <h2 class="mt-1 text-xl font-semibold">{draft?.name??active?.name??GOALS[settings.goal]}</h2>
         <p class="mt-1 text-sm text-[#b4c6e6]">{draft?.settings.days??active?.settings.days??settings.days} días · {draft?.settings.minutes??active?.settings.minutes??settings.minutes} min · Principalmente máquinas</p>
-        {draft?<button type="button" class={primary+" mt-3 w-full"} onClick={scrollDraft}>Ver y editar mi rutina</button>:active?<button type="button" class={primary+" mt-3 w-full"} onClick={()=>props.activate(active.id)}>Entrenar con mi plan</button>:<button type="button" class={primary+" mt-3 w-full"} onClick={()=>create("generated")}>Generar mi rutina</button>}
+        {draft?<button type="button" class={primary+" mt-3 w-full"} onClick={scrollDraft}>Ver mi rutina</button>:active?<button type="button" class={primary+" mt-3 w-full"} onClick={()=>props.activate(active.id)}>Entrenar con mi plan</button>:<button type="button" class={primary+" mt-3 w-full"} onClick={()=>create("generated")}>Generar mi rutina</button>}
       </div>
       <button type="button" onClick={()=>create("manual")} class={button+" mt-3 w-full"} disabled={ids.length===0}>Crear desde cero</button>
       <details class="mt-4 rounded-xl border border-[#353c4b] p-3">
-      <summary class="cursor-pointer font-semibold text-[#c4d3f1]">Ajustar objetivo, días y gimnasio</summary>
+      <summary class="cursor-pointer font-semibold text-[#c4d3f1]">Personalizar rutina</summary>
       <div class="mt-4 grid gap-3 sm:grid-cols-2">
         <label><span class={label}>Objetivo</span><select class={input} value={settings.goal} onChange={e=>set("goal",e.currentTarget.value as Settings["goal"])}>{Object.entries(GOALS).map(([id,name])=><option key={id} value={id}>{name}</option>)}</select></label>
         <label><span class={label}>Experiencia</span><select class={input} value={settings.experience} onChange={e=>set("experience",e.currentTarget.value as Settings["experience"])}><option value="starting">Empezando / retomando</option><option value="trained">Ya entreno regularmente</option></select></label>
@@ -141,17 +141,17 @@ export function PlannerView(props:{state:State;save:(plan:Plan)=>void;activate:(
     </section>
     {draft?<section ref={draftRef} class="scroll-mt-40 space-y-3">
       <div class={card}>
-        <div class="flex flex-wrap items-center justify-between gap-2"><h2 class="text-xl font-semibold">Revisá tu plan</h2><div class="flex gap-2"><button type="button" class={button} aria-pressed={editing} onClick={()=>setEditing(!editing)}>{editing?"Ver resumen":"Editar ejercicios"}</button><button type="button" class={button} onClick={()=>{setDraft(null);setError("")}}>Descartar</button></div></div>
+        <div class="flex flex-wrap items-center justify-between gap-2"><h2 class="text-xl font-semibold">Tu rutina propuesta</h2><div class="flex gap-2"><button type="button" class={button} aria-pressed={editing} onClick={()=>setEditing(!editing)}>{editing?"Ver resumen":"Editar ejercicios"}</button><button type="button" class={button} onClick={()=>{setDraft(null);setError("")}}>Descartar</button></div></div>
         {editing?<label class="mt-3 block"><span class={label}>Nombre</span><input class={input} value={draft.name} maxLength={100} onInput={e=>setDraft({...draft,name:e.currentTarget.value})}/></label>:<h3 class="mt-3 font-semibold text-[#e6e8ef]">{draft.name}</h3>}
         <p class="mt-3 text-sm text-[#a7acbf]">{GOALS[draft.settings.goal]} · {draft.settings.minutes} min · {GYMS.find(g=>g.id===draft.settings.gym)?.name} · {draft.mode==="generated"?"Propuesta editable":"Plan propio"}</p>
-        <p class="mt-2 text-xs text-[#bccee8]">Primero calibrá una carga que te deje aproximadamente 2–3 repeticiones en reserva con técnica controlada. Aumentá gradualmente cuando completes el rango con ese esfuerzo. Si recién empezás, damos prioridad a aprender la técnica y a recuperar entre sesiones. Idealmente dejá un día de descanso entre sesiones de cuerpo completo.</p>
-        <details class="mt-4 rounded-xl border border-[#353c4b] p-3"><summary class="cursor-pointer text-sm font-medium text-[#c4d3f1]">Series semanales por grupo muscular</summary><div class="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
+        <details class="mt-2 text-xs text-[#bccee8]"><summary class="cursor-pointer">Cómo elegir el peso</summary><p class="mt-2">Primero calibrá una carga que te deje aproximadamente 2–3 repeticiones en reserva con técnica controlada. Aumentá gradualmente cuando completes el rango con ese esfuerzo. Si recién empezás, damos prioridad a aprender la técnica y a recuperar entre sesiones. Idealmente dejá un día de descanso entre sesiones de cuerpo completo.</p></details>
+        <details class="mt-4 rounded-xl border border-[#353c4b] p-3"><summary class="cursor-pointer text-sm font-medium text-[#c4d3f1]">Detalles del plan</summary><div class="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
           {Object.entries(weeklyCoverage(draft)).map(([g,v])=><div class="rounded-xl border border-[#303748] p-2" key={g}><span class="block text-[11px] text-[#a7acbf]">{GROUP_LABEL[g as keyof typeof GROUP_LABEL]}</span><b class="text-sm">{v} series/semana</b></div>)}
         </div></details>
         {["quad","ham","chest","back","shoulder"].some(g=>weeklyCoverage(draft)[g as keyof typeof GROUP_LABEL]===0)?<p class="mt-3 text-sm text-[#f0b66d]">Faltan grupos principales: agregá máquinas o reemplazos antes de empezar.</p>:null}
         {draft.days.some(d=>d.rows.some(r=>getMachine(inventory,draft.settings.gym,r.catalogId)?.status!=="confirmed"))?<p class="mt-3 rounded-lg bg-[#594225]/40 p-3 text-sm text-[#f3c98f]">Borrador: todavía hay máquinas sin verificar en tu sede.</p>:null}
         {error?<p role="alert" class="mt-3 rounded-lg bg-[#542e28] p-3 text-sm text-[#f4c5ad]">{error}</p>:null}
-        <button type="button" class={primary+" mt-4 w-full"} onClick={save}>Guardar rutina y empezar</button>
+        <button type="button" class={primary+" mt-4 w-full"} onClick={save}>Usar esta rutina</button>
       </div>
       {draft.days.map((day,d)=><article key={day.id} class={card}>
         <div class="flex justify-between gap-2"><h3 class="text-lg font-semibold">Día {d+1}</h3><span class="rounded-full bg-[#263247] px-2.5 py-1 text-xs text-[#a8c5ff]">~{estimateMinutes(day)} min</span></div>
@@ -162,15 +162,16 @@ export function PlannerView(props:{state:State;save:(plan:Plan)=>void;activate:(
             const ex=CATALOG.find(e=>e.id===r.catalogId)!;
             const alternatives=draftIds.filter(id=>groupFor(id)===groupFor(r.catalogId)&&id!==r.catalogId);
             if(!editing)return <div key={r.id} class="flex items-center gap-3 rounded-xl border border-[#353c4b] bg-[#151925] p-3">
-              <span class="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-[#28364f] font-mono text-xs text-[#a6c4ff]">{j+1}</span>
-              <div class="min-w-0 flex-1"><p class="font-medium leading-snug">{ex.name}</p><p class="mt-1 text-xs text-[#a7acbf]">{r.sets} series × {r.repMin}–{r.repMax} rep · {r.rest}s descanso</p></div>
+              {ex.hasReference!==false?<img class="h-14 w-14 shrink-0 rounded-lg object-contain bg-white" src={import.meta.env.BASE_URL+"ref/"+ex.id+"-0.webp"} alt=""/>:<span class="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-[#28364f] font-mono text-xs text-[#a6c4ff]">{j+1}</span>}
+              <div class="min-w-0 flex-1"><p class="font-medium leading-snug">{ex.name}</p><p class="mt-1 text-xs text-[#a7acbf]">{r.sets} series de {Math.round((r.repMin+r.repMax)/2)} repeticiones · {r.rest}s descanso</p></div>
               {getMachine(inventory,draft.settings.gym,r.catalogId)?.status==="confirmed"?<span class="text-sm text-[#91d9b5]" aria-label="Confirmada">✓</span>:null}
             </div>
             return <div key={r.id} class="rounded-xl border border-[#353c4b] bg-[#151925] p-3">
               <div class="flex items-center justify-between gap-2"><b class="text-[11px] uppercase tracking-wide text-[#8db1ff]">{GROUP_LABEL[groupFor(r.catalogId)]}</b><div class="flex gap-1"><button type="button" class={button+" !py-1"} aria-label="Subir ejercicio" disabled={j===0} onClick={()=>changeDay(d,rows=>rows.map((x,i)=>i===j-1?rows[j]:i===j?rows[j-1]:x))}>↑</button><button type="button" class={button+" !py-1"} aria-label="Bajar ejercicio" disabled={j===day.rows.length-1} onClick={()=>changeDay(d,rows=>rows.map((x,i)=>i===j+1?rows[j]:i===j?rows[j+1]:x))}>↓</button><button type="button" aria-label={"Quitar "+ex.name} class={button+" !py-1"} onClick={()=>changeDay(d,rows=>rows.filter(x=>x.id!==r.id))}>×</button></div></div>
               <select class={input+" mt-2"} aria-label={"Ejercicio "+(j+1)} value={r.catalogId} onChange={e=>changeRow(d,j,{catalogId:e.currentTarget.value})}><option value={r.catalogId}>{ex.name}</option>{alternatives.length?<optgroup label="Alternativas del mismo grupo">{alternatives.map(id=><option key={id} value={id}>{CATALOG.find(e=>e.id===id)!.name}</option>)}</optgroup>:null}<optgroup label="Otras máquinas">{draftIds.filter(id=>id!==r.catalogId&&!alternatives.includes(id)).map(id=><option key={id} value={id}>{CATALOG.find(e=>e.id===id)!.name}</option>)}</optgroup></select>
-              <div class="mt-3 grid grid-cols-4 gap-1.5">
-                {([["sets","Series",1,6],["repMin","Reps mín.",1,30],["repMax","Reps máx.",1,30],["rest","Desc. s",30,300]] as const).map(([k,name,min,max])=><label key={k}><span class="mb-1 block text-[10px] text-[#a7acbf]">{name}</span><input class={input+" !px-1.5"} type="number" min={min} max={max} value={r[k]} onChange={e=>changeRow(d,j,{[k]:Number(e.currentTarget.value)})}/></label>)}
+              <div class="mt-3 grid grid-cols-3 gap-1.5">
+                {([["sets","Series",1,6],["rest","Descanso (s)",30,300]] as const).map(([k,name,min,max])=><label key={k}><span class="mb-1 block text-[10px] text-[#a7acbf]">{name}</span><input class={input+" !px-1.5"} type="number" min={min} max={max} value={r[k]} onChange={e=>changeRow(d,j,{[k]:Number(e.currentTarget.value)})}/></label>)}
+                <label><span class="mb-1 block text-[10px] text-[#a7acbf]">Repeticiones</span><input aria-label="Repeticiones objetivo" class={input+" !px-1.5"} type="number" min={1} max={30} value={Math.round((r.repMin+r.repMax)/2)} onChange={e=>{const n=Math.max(1,Math.min(30,Number(e.currentTarget.value)||1));changeRow(d,j,{repMin:n,repMax:n})}}/></label>
               </div>
               <p class="mt-2 text-xs text-[#a7acbf]">{getMachine(inventory,draft.settings.gym,r.catalogId)?.status==="confirmed"?"✓ Máquina confirmada":"Equipo por confirmar"}</p>
             </div>
@@ -178,7 +179,7 @@ export function PlannerView(props:{state:State;save:(plan:Plan)=>void;activate:(
         </div>
         {editing?<button type="button" class={button+" mt-3 w-full"} disabled={draftIds.length===0} onClick={()=>changeDay(d,rows=>[...rows,rowFor(draftIds.find(id=>!rows.some(r=>r.catalogId===id))??draftIds[0],`p-${draft.id}-${uuid()}`,draft.settings)])}>+ Agregar ejercicio</button>:null}
       </article>)}
-      <button type="button" class={primary+" w-full"} onClick={save}>Guardar y empezar entrenamiento</button>
+      <button type="button" class={primary+" w-full"} onClick={save}>Usar esta rutina y entrenar</button>
     </section>:null}
     <section class={card}>
       <h2 class="text-lg font-semibold">Mis rutinas</h2><p class="mt-1 text-sm text-[#a7acbf]">Cada edición guarda una versión nueva. Tu historial anterior queda intacto.</p>

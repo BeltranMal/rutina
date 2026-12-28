@@ -70,7 +70,9 @@ const pick = (arr: readonly string[], ids: Set<string>, i: number) => {
 };
 
 export function generatePlan(settings: Settings, inventory: Inventory, id: string, createdAt: string): Plan {
-  const ids = new Set(available(settings, inventory));
+  const eligible=available(settings,inventory);
+  const illustratedEligible=eligible.filter(id=>catalogById(id)?.hasReference!==false);
+  const ids = new Set(illustratedEligible.length>=7 && !settings.confirmedOnly ? illustratedEligible : eligible);
   const maxRows = settings.minutes <= 30 ? 4 : settings.minutes <= 45 ? 5 : settings.minutes <= 60 ? 7 : 8;
   const days: PlanDay[] = [];
   for (let i=0; i<settings.days; i++) {
@@ -81,7 +83,8 @@ export function generatePlan(settings: Settings, inventory: Inventory, id: strin
     const selection: string[] = [];
     for (const g of major) {
       const req = groupIds[g].filter(e => !selection.includes(e));
-      const candidate = pick(req, ids, i);
+      const illustrated=req.filter(id=>catalogById(id)?.hasReference!==false && ids.has(id));
+      const candidate = pick(illustrated.length?illustrated:req, ids, i);
       if (candidate) selection.push(candidate);
       if (selection.length >= maxRows) break;
     }
