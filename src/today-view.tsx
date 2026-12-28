@@ -1,5 +1,5 @@
 import { useState } from "preact/hooks";
-import { Press } from "./press.tsx";
+import { hasModel3D, Stage3D } from "./stage3d.tsx";
 import { catalogIdOf } from "./planner.ts";
 import { slotKey, type Exercise } from "./program.ts";
 import { closedKey, skipped } from "./history.ts";
@@ -134,7 +134,7 @@ function Quick({ex,target,week,record,store,back,next,advance,finish,started}:{
     <h2>{ex.name}</h2>
     <p class="lead">{ex.sets} × {target.reps}{ex.timed?" s":" rep."}{target.kg?" · "+kgText(target.kg)+" kg":""} · {ex.rest} s de descanso</p>
     {!record ? <>
-      {catalogIdOf(ex)==="press-pecho-maquina"?<Press/>:ex.hasReference!==false?<Positions ex={ex}/>:null}
+      {hasModel3D(catalogIdOf(ex)) ? <Stage3D ex={ex} /> : ex.hasReference !== false ? <Positions ex={ex} /> : null}
       <p>{ex.setup}</p><p>{ex.cues[0]}</p>
       <details><summary>Por qué este objetivo</summary><p>{target.why}</p></details>
     </> : skipped(store.state,slot)?<p>Salteado en esta sesión.</p> :

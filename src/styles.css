@@ -320,10 +320,14 @@ input[type=checkbox] { width: 22px; height: 22px; flex: none; accent-color: var(
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
 .field-pair { align-items: end; }
 .field select { text-overflow: ellipsis; }
-.press { background: radial-gradient(ellipse at 50% 42%, #354453, #10161e); color:white; }
-.press canvas { display:block; width:100%; aspect-ratio:1; }
-.press label { display:flex; align-items:center; gap:12px; padding:0 12px; font-size:.875rem; }
-.press input { flex:1; min-width:0; accent-color:var(--pin); height:40px; }
+.stage3d { position: relative; margin: 14px 0; border-radius: 16px; overflow: hidden; background: radial-gradient(ellipse at 50% 40%, #fbfcfc, #dfe5e3 78%); color: #17211f; }
+.stage3d canvas { display: block; width: 100%; aspect-ratio: 1; cursor: grab; touch-action: pan-y; -webkit-user-select: none; user-select: none; }
+.stage3d canvas:active { cursor: grabbing; }
+.stage3d-tip, .stage3d-wait { position: absolute; inset: 10px 0 auto; text-align: center; font-size: .8125rem; color: #56645f; pointer-events: none; }
+.stage3d-wait { top: 45%; }
+.stage3d-controls { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; padding: 0 10px 10px; }
+.stage3d-controls button { min-height: 44px; border-radius: 10px; background: #ffffffb8; font-size: .875rem; font-weight: 600; }
+.stage3d-controls [aria-pressed=true] { background: #17211f; color: #fff; }
 .quick,.set-grid { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin:12px 0; }
 .set-grid { grid-template-columns:18px 1fr 1fr 1.4fr; align-items:center; font-size:.85rem; }
 .set-grid input,.set-grid select { width:100%; min-width:0; background:var(--ground); color:var(--ink); border:1px solid var(--steel); border-radius:8px; padding:8px 4px; min-height:46px; font-size:16px; }

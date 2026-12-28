@@ -1,5 +1,32 @@
 # Los dibujos
 
+## Los modelos 3D (2026-12-28)
+
+Los 37 ejercicios del catálogo tienen un modelo 3D: una persona con los músculos
+marcados, en rojo el que trabaja y en rosado el que ayuda, sobre su máquina.
+
+- **El cuerpo** sale de la malla, el esqueleto y los pesos de
+  [MakeHuman](https://static.makehumancommunity.org/), publicados como CC0. Se usan
+  solo los datos, del paquete MPFB 2.0.18; nada de su código, que es GPL.
+  `scripts/model/build_body.py` arma la persona, dibuja las fibras de cada músculo
+  (`scripts/model/muscles.py`) y escribe `public/model/` (~760 KB) y `src/body-rest.ts`:
+
+  ```sh
+  uv run --with numpy --with scipy --with pillow python scripts/model/build_body.py <mpfb/data>
+  ```
+
+- **Las poses** dicen dónde van manos, pies y tronco; `src/body-pose.ts` calcula el
+  resto. Codos y rodillas son bisagras tomadas del esqueleto en reposo, así que no
+  pueden doblarse al revés.
+- **Los tests** (`test/models3d.test.ts`) recorren cada movimiento y revisan que las
+  manos y los pies lleguen a su apoyo, que ninguna articulación salga del rango humano,
+  que la rodilla apunte como el pie y que nada salte entre cuadros.
+
+Lo que sigue describe el esquema SVG anterior, que queda para los ejercicios sin
+modelo 3D, y las fotos de referencia.
+
+# El esquema SVG
+
 Estado al 2026-08-07.
 
 ## Qué se arregló
@@ -65,11 +92,6 @@ hack y los gemelos, que va detrás porque encima le tapa la cabeza a la figura.
 Sale de las mismas coordenadas de siempre: no hay datos nuevos ni assets. +0,5 KB
 gzip contra el palote.
 
-No es el render 3D anatómico de apps como Kaizen. Ese estilo es media comercial
-de [Gym Visual](https://gymvisual.com/) —los datasets de GitHub que lo
-redistribuyen lo dicen explícitamente— y no se puede usar en un repo público sin
-licencia propia.
-
 ### La foto de la máquina
 
 El esquema dice cómo se mueve el cuerpo pero no alcanza para saber si estás
@@ -90,9 +112,6 @@ versión en polea) ni remo con pecho apoyado (se usa el T-bar tumbado).
 
 ## Qué sigue mal
 
-- **El cuerpo no tiene detalle anatómico.** Tiene volumen y proporciones, pero
-  los músculos son segmentos enteros pintados, no grupos musculares dibujados.
-  Un escalón más sería darle forma a cada grupo dentro del segmento.
 - **Varias máquinas están dibujadas de memoria** y se parecen más a la categoría
   de máquina que a la del gimnasio. Con las fotos ya en el repo, corregir las
   coordenadas de `program.ts` mirándolas es trabajo mecánico y no suma bytes.

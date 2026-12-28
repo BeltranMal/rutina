@@ -1,4 +1,4 @@
-import { Press } from "./press.tsx";
+import { hasModel3D, Stage3D } from "./stage3d.tsx";
 import { catalogIdOf } from "./planner.ts";
 import type { JSX } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
@@ -320,7 +320,7 @@ function Gear(props: { ex: Exercise; pose: Pose; layer: "back" | "front" }) {
 }
 
 export function MovementStage(props: { ex: Exercise }) {
-  return catalogIdOf(props.ex) === "press-pecho-maquina" ? <Press /> : <Diagram {...props} />;
+  return hasModel3D(catalogIdOf(props.ex)) ? <Stage3D ex={props.ex} /> : <Diagram {...props} />;
 }
 function Diagram(props: { ex: Exercise }) {
   const { ex } = props;

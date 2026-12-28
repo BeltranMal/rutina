@@ -73,7 +73,11 @@ Push a `main` construye y publica en GitHub Pages (`.github/workflows/deploy.yml
 | `src/why.ts` | Explicación de la rutina propuesta. Puro. |
 | `server/index.mjs` | Servidor opcional: sirve la app y guarda en SQLite. |
 | `src/app.tsx` y `src/*-view.tsx` | Navegación (por hash) y una vista por pantalla. |
-| `src/figure.tsx` | Renderer SVG de la figura y la máquina. |
+| `src/exercises3d.ts` | Los 37 modelos 3D: la pose en cada punto del recorrido y la máquina. |
+| `src/body-pose.ts` | De manos, pies y tronco a la rotación de cada hueso. Puro. |
+| `src/body3d.ts`, `src/gym.ts`, `src/stage3d.tsx` | El cuerpo, las piezas de gimnasio y el visor que gira. |
+| `scripts/model/` | Genera `public/model/` y `src/body-rest.ts` (ver [`docs/dibujos.md`](docs/dibujos.md)). |
+| `src/figure.tsx` | Renderer SVG de la figura y la máquina, para ejercicios sin modelo 3D. |
 | `test/` | Los tests. Geometría de las poses, saneado del estado, progresión e historial. |
 | `public/sw.js` | Service worker, sin dependencias. |
 | `public/ref/` | Fotos de referencia preexistentes, no corresponden a una sede. La licencia de las imágenes upstream debe verificarse individualmente; no se añaden fotos de terceros a esta versión. |
@@ -85,7 +89,5 @@ esqueleto. Agregar una máquina es agregar datos en `program.ts`, no código.
 
 ## Lo que falta
 
-- **Los dibujos.** La trayectoria de las articulaciones ya está bien y cada
-  ejercicio tiene la foto real de la máquina, pero la figura sigue siendo un
-  palote genérico y varias máquinas están dibujadas de memoria:
-  ver [`docs/dibujos.md`](docs/dibujos.md).
+- **Las máquinas exactas.** El cuerpo y los movimientos son 3D anatómicos, pero cada
+  máquina representa su tipo, no la marca y el modelo de tu sede.
