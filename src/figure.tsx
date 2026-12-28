@@ -1,3 +1,5 @@
+import { Press } from "./press.tsx";
+import { catalogIdOf } from "./planner.ts";
 import type { JSX } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { MUSCLE, easeInOut, poseAt, type Equip, type Exercise, type Joint, type Pose } from "./program.ts";
@@ -318,6 +320,9 @@ function Gear(props: { ex: Exercise; pose: Pose; layer: "back" | "front" }) {
 }
 
 export function MovementStage(props: { ex: Exercise }) {
+  return catalogIdOf(props.ex) === "press-pecho-maquina" ? <Press /> : <Diagram {...props} />;
+}
+function Diagram(props: { ex: Exercise }) {
   const { ex } = props;
   const [t, setT] = useState(0);
   const [playing, setPlaying] = useState(true);

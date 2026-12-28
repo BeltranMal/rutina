@@ -153,6 +153,10 @@ export function target(ex: Exercise, sessions: Session[], now: number, step = ex
   const expected = expect(next);
   const ready = last.uniform && (last.reps >= ex.repMax || last.rir >= EFFORT.easy);
   if (ready && expected >= ex.repMin && next <= 1000) {
+    const trials = done.slice(1).filter(s=>s.at && now-Date.parse(s.at)<=56*DAY)
+      .map(read).filter(r=>r.complete && r.uniform && r.sets===ex.sets && r.kg===next).slice(0,2);
+    if (last.reps < ex.repMax + 2 && trials.length===2 && trials.every(r=>r.reps<ex.repMin))
+      return give("reps",last.kg,last.reps+1,"Consolidá el peso",`En tus dos últimos intentos con ${kgText(next)} hiciste como mínimo ${trials[0].reps} y ${trials[1].reps} repeticiones. Sumá una con el peso actual antes de volver a probar.`);
     const reps = Math.min(expected, ex.repMax);
     return give("load", next, reps, `Subís ${kgText(step)}`,
       last.reps >= ex.repMax

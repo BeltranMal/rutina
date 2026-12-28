@@ -268,7 +268,7 @@ function Technique({ store, ex, index, week, onClose }: { store: Store; ex: Exer
       <h3>Preparación</h3><p>{ex.setup}</p>
       {ex.cues.length ? <><h3>Movimiento</h3><ol class="cues">{ex.cues.map((c) => <li key={c}>{c}</li>)}</ol>
       <p class="avoid"><strong>Evitá:</strong> {ex.error}</p></> : null}
-      {ex.hasReference !== false ? <details><summary>Ver el movimiento animado</summary><MovementStage ex={ex} /></details> : null}
+      {ex.hasReference !== false ? catalogIdOf(ex) === "press-pecho-maquina" ? <MovementStage ex={ex} /> : <details><summary>Ver el movimiento animado</summary><MovementStage ex={ex} /></details> : null}
       {plan ? (
         <><h3>Ajustar</h3>
         <label class="field">{ex.free ? "Salto de peso" : "Salto de peso de esta máquina"}

@@ -169,3 +169,10 @@ test("con el propio cuerpo 0 kg es un peso y también progresa", () => {
   assert.deepEqual([target(plank, [s([20, 30], 0)], NOW).kind, target(plank, [s([20, 30], 0)], NOW).reps], ["repeat", 30]);
   assert.equal(nextSet(plank, target(plank, [], NOW), { reps: [30, 0], kg: [0, 0], rir: [4, null] }).reps, 40);
 });
+
+test("dos intentos recientes fallidos al peso siguiente moderan la subida",()=>{
+  const prior = [s([7,6],105,0,7),s([8,7],105,0,14)];
+  assert.equal(go(s([12,12],100),...prior).kg,100);
+  assert.equal(go(s([14,14],100),...prior).kg,105);
+  assert.equal(go(s([12,12],100),prior[0],s([6,6],105,0,70)).kg,105);
+});

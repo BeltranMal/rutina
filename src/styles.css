@@ -320,3 +320,11 @@ input[type=checkbox] { width: 22px; height: 22px; flex: none; accent-color: var(
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
 .field-pair { align-items: end; }
 .field select { text-overflow: ellipsis; }
+.press { background: radial-gradient(ellipse at 50% 42%, #354453, #10161e); color:white; }
+.press canvas { display:block; width:100%; aspect-ratio:1; }
+.press label { display:flex; align-items:center; gap:12px; padding:0 12px; font-size:.875rem; }
+.press input { flex:1; min-width:0; accent-color:var(--pin); height:40px; }
+.quick,.set-grid { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin:12px 0; }
+.set-grid { grid-template-columns:18px 1fr 1fr 1.4fr; align-items:center; font-size:.85rem; }
+.set-grid input,.set-grid select { width:100%; min-width:0; background:var(--ground); color:var(--ink); border:1px solid var(--steel); border-radius:8px; padding:8px 4px; min-height:46px; font-size:16px; }
+.quick-view p { margin:12px 0; }
