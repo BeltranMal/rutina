@@ -217,11 +217,14 @@ export function bestSets(records: Record_[]): Best[] {
 /** Al editar la rutina a mitad de semana, lo ya entrenado sigue contando. */
 export function carryClosed(state: State, plan: Plan, now: number): Record<string, string> {
   const old = currentPlan(state);
-  if (!old || old.days.length !== plan.days.length) return {};
+  if (!old) return {};
   const out: Record<string, string> = {};
-  old.days.forEach((d, i) => {
+  // El editor conserva el id del día original aunque lo mueva; al guardar se renumeran.
+  plan.days.forEach((day, i) => {
+    const d = old.days.find((x) => x.id === day.id);
+    if (!d) return;
     const s = dayStatus(state, state.week, d.id, now);
-    if (s.status === "closed") out[closedKey(plan, 1, plan.days[i].id)] = state.closed[closedKey(old, state.week, d.id)] ?? new Date(now).toISOString();
+    if (s.status === "closed") out[closedKey(plan, 1, "dia-" + (i + 1))] = state.closed[closedKey(old, state.week, d.id)] ?? new Date(now).toISOString();
   });
   return Object.keys(out).length === plan.days.length ? {} : out;
 }

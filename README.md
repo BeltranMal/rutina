@@ -5,8 +5,8 @@ cuánto peso, y por qué subís o no.
 
 **https://beltranmal.github.io/rutina/**
 
-Sin cuenta, sin servidor y sin red: todo se guarda en el navegador y la app abre
-offline una vez que la visitaste.
+Sin cuenta. Funciona sin señal, y si conectás tu servidor los datos también quedan en
+una base SQLite tuya y se comparten entre dispositivos ([`docs/servidor.md`](docs/servidor.md)).
 
 ## Cómo funciona
 
@@ -23,15 +23,16 @@ offline una vez que la visitaste.
   sede**, no por fila del plan: editar o cambiar de rutina no lo reinicia.
 - **Progreso.** Días entrenados, marcas por ejercicio, series semanales por músculo y
   peso corporal.
-- **Rutina.** Generada localmente según objetivo, experiencia, días y tiempo, sin LLM
-  ni API paga, o armada a mano. Cada edición guarda una versión nueva.
+- **Rutina.** La app propone una con reglas fijas según objetivo, experiencia, días y
+  tiempo, sin LLM, y explica cada decisión ("Por qué esta rutina"). Se modifica entera:
+  ejercicios, series, repeticiones, descanso, orden y días, con máquinas, pesos libres o
+  ejercicios propios. Cada edición guarda una versión nueva.
 - **Sedes de SportClub.** Las que publica su web, agrupadas por zona; los gimnasios
   adheridos van por "Otra sede". La lista está en `src/gyms.ts` y se actualiza a mano.
 - **Máquinas.** 24 ejercicios, por sede. Las páginas públicas de los gimnasios son
   referencia, no inventario: confirmás vos lo que hay. Fotos, modelo y salto de peso
-  real quedan en tu dispositivo.
-- **Dos personas** en el mismo teléfono, con todo separado. No hay sincronización
-  entre dispositivos.
+  real se guardan con tus datos.
+- **Dos personas** en el mismo teléfono, con todo separado.
 - **Copia de seguridad.** Ajustes → Guardar copia baja un JSON; acepta los de versiones
   anteriores. Restaurar reemplaza solo a la persona activa.
 - **iPhone.** Safari no soporta vibración web y no garantiza sonido con la pantalla
@@ -45,6 +46,7 @@ npm run dev        # http://localhost:5173
 npm run typecheck
 npm test           # runner de Node, sin dependencias
 npm run build      # a dist/, con base /rutina/
+npm run serve      # la app y su base de datos en http://127.0.0.1:4190/rutina/
 ```
 
 Recorridos de navegador (Playwright Python + Chromium), con datos ficticios contra el
@@ -66,7 +68,10 @@ Push a `main` construye y publica en GitHub Pages (`.github/workflows/deploy.yml
 | `src/planner.ts` | Generador de rutinas y catálogo. Puro. |
 | `src/gyms.ts` | Sedes de SportClub. |
 | `src/state.ts` | Estado: saneado, migraciones y copias. Puro. |
-| `src/store.ts` | El mismo estado, guardado en IndexedDB. |
+| `src/store.ts` | El mismo estado, guardado en IndexedDB y sincronizado. |
+| `src/merge.ts` | Mezcla de lo que cambiaron dos dispositivos. Puro. |
+| `src/why.ts` | Explicación de la rutina propuesta. Puro. |
+| `server/index.mjs` | Servidor opcional: sirve la app y guarda en SQLite. |
 | `src/app.tsx` y `src/*-view.tsx` | Navegación (por hash) y una vista por pantalla. |
 | `src/figure.tsx` | Renderer SVG de la figura y la máquina. |
 | `test/` | Los tests. Geometría de las poses, saneado del estado, progresión e historial. |
@@ -84,6 +89,3 @@ esqueleto. Agregar una máquina es agregar datos en `program.ts`, no código.
   ejercicio tiene la foto real de la máquina, pero la figura sigue siendo un
   palote genérico y varias máquinas están dibujadas de memoria:
   ver [`docs/dibujos.md`](docs/dibujos.md).
-- **Sincronizar entre dispositivos.** Hoy el historial no sale de este navegador.
-  La idea, si alguna vez molesta: Supabase con Google auth y RLS, sincronizando
-  cuando hay red, con lo local siempre mandando. No está hecho ni empezado.

@@ -22,6 +22,8 @@ export type Equip = {
 export type Exercise = {
   catalogId?: string;
   hasReference?: boolean;
+  /** Peso libre o propio: se puede elegir, pero el generador no lo propone. */
+  free?: boolean;
   id: string;
   day: string;
   name: string;

@@ -92,7 +92,7 @@ with app() as a:  # recargar en la última serie igual muestra el cierre
     a.button("Salir de la sesión").click()
     page.get_by_role("heading", name="Seguí donde quedaste").wait_for()
     a.tab("Rutina")
-    assert a.button("Editar").is_disabled()
+    assert a.button("Modificar").is_disabled()
     a.tab("Hoy")
     a.button("Continuar entrenamiento").click()
     a.button("Salir de la sesión").click()

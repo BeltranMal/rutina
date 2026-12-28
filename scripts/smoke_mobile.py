@@ -56,7 +56,7 @@ with app(accept_downloads=True) as a:
     assert "45 kg × 10" in marks and "40 kg × 10" in marks, marks
     a.tab("Rutina")
     a.button("Armar una nueva").click()
-    a.button("Seguir").click(); a.button("Seguir").click(); a.button("Armar mi rutina").click()
+    a.button("Seguir").click(); a.button("Seguir").click(); a.button("Armar mi rutina").click(); a.button("Me sirve, empezar").click()
     a.tab("Rutina")
     a.button("Rutina anterior", exact=False).wait_for()
     a.tab("Ajustes")

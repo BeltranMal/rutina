@@ -26,8 +26,9 @@ export function MachinesView(props: { inventory: Inventory; gym?: GymId; onChang
   const gym = gymById(gymId);
   const update = (id: string, change: Partial<Machine>) =>
     props.onChange(normalizeInventory({ [machineKey(gymId, id)]: { ...(getMachine(props.inventory, gymId, id) ?? { status: "candidate" }), ...change } }));
-  const confirmed = CATALOG.filter((e) => getMachine(props.inventory, gymId, e.id)?.status === "confirmed").length;
-  const shown = CATALOG.filter((e) => `${e.name} ${GROUP_LABEL[groupFor(e.id)]}`.toLowerCase().includes(query.trim().toLowerCase()));
+  const machines = CATALOG.filter((e) => !e.free);
+  const confirmed = machines.filter((e) => getMachine(props.inventory, gymId, e.id)?.status === "confirmed").length;
+  const shown = machines.filter((e) => `${e.name} ${GROUP_LABEL[groupFor(e.id)]}`.toLowerCase().includes(query.trim().toLowerCase()));
   return (
     <section class="machines">
       <button type="button" class="back" onClick={props.onBack}><Icon name="back" />Ajustes</button>
@@ -35,7 +36,7 @@ export function MachinesView(props: { inventory: Inventory; gym?: GymId; onChang
       <label class="field">Gimnasio<GymSelect value={gymId} inventory={props.inventory} onChange={setGym} /></label>
       <p class="quiet">Esta lista es general: marcá las que tiene tu sede. {gym.url ? <a href={gym.url} target="_blank" rel="noreferrer">Ver la página de la sede</a> : null}</p>
       <label class="field">Buscar<input type="search" value={query} placeholder="Máquina o músculo" onInput={(e) => setQuery(e.currentTarget.value)} /></label>
-      <p>{confirmed} de {CATALOG.length} confirmadas</p>
+      <p>{confirmed} de {machines.length} confirmadas</p>
       {error ? <p role="alert" class="field-error">{error}</p> : null}
       {shown.map((ex) => {
         const item = getMachine(props.inventory, gymId, ex.id);

@@ -9,7 +9,7 @@ export type GymId = string;
 export type Machine = { status: "confirmed" | "unavailable" | "candidate"; photo?: string; model?: string; /** Salto de peso real de la máquina, en kg. */ step?: number };
 export type Inventory = Record<string, Machine>;
 export type Settings = { goal: Goal; experience: Experience; days: number; minutes: number; gym: GymId; confirmedOnly: boolean; excluded?: string[]; /** 0 = domingo. */ weekdays?: number[] };
-export type Row = { id: string; catalogId: string; sets: number; repMin: number; repMax: number; rest: number };
+export type Row = { id: string; catalogId: string; /** Solo en ejercicios creados por la persona. */ name?: string; sets: number; repMin: number; repMax: number; rest: number };
 export type PlanDay = { id: string; name: string; rows: Row[] };
 export type Plan = { id: string; name: string; settings: Settings; days: PlanDay[]; createdAt: string; mode: "generated" | "manual"; provisional: boolean };
 export const DEFAULT_SETTINGS: Settings = { goal: "muscle", experience: "starting", days: 3, minutes: 60, gym: "sportclub-cabildo", confirmedOnly: false };
@@ -18,15 +18,52 @@ export const DEFAULT_SETTINGS: Settings = { goal: "muscle", experience: "startin
 function extra(id:string,name:string,base:string,primary:string[],secondary:string[],setup:string,cues:string[],error:string):Exercise {
   return {...exerciseById(base)!,id,name,primary,secondary,setup,cues,error,alt:undefined,day:"catalogo",start:0,hasReference:false};
 }
-export const CATALOG = [...PROGRAM.exercises,
+function free(id:string,name:string,base:string,inc:number,primary:string[],secondary:string[],setup:string,cues:string[],error:string):Exercise {
+  return {...extra(id,name,base,primary,secondary,setup,cues,error),free:true,inc};
+}
+export const CATALOG: Exercise[] = [...PROGRAM.exercises,
   extra("extension-cuadriceps","Extensión de piernas en máquina","prensa",["cuadriceps"],[],"Ajustá el respaldo y alineá las rodillas con el eje de giro; rodillo sobre las tibias.",["Extendé con control, en un rango cómodo.","Volvé lentamente y mantené la espalda apoyada."],"No rebotes ni fuerces las rodillas."),
   extra("hip-thrust","Hip thrust en máquina","hack-squat",["gluteo"],["core","isquios"],"Ajustá el respaldo y la almohadilla de cadera según las instrucciones del equipo.",["Empujá con los pies y extendé la cadera.","Terminá sin arquear la zona lumbar y bajá controlado."],"No confundas la extensión de cadera con arquear la espalda."),
   extra("abductora","Abductora de cadera","prensa",["gluteo"],[],"Sentate con respaldo y almohadillas ajustadas al modelo.",["Abrí las piernas con control.","Regresá sin dejar caer el peso."],"No fuerces más rango si hay molestias."),
   extra("press-inclinado","Press inclinado en máquina","press-pecho-maquina",["pecho"],["hombro-frontal","triceps"],"Ajustá asiento para que las empuñaduras queden cerca de la parte alta del pecho.",["Empujá de forma controlada.","Mantené espalda apoyada y hombros cómodos."],"No arquees exageradamente la espalda."),
   extra("pec-deck-inverso","Pec deck inverso","pec-deck",["hombro-posterior","espalda-media"],[],"Ajustá el asiento para que los brazos queden aproximadamente a la altura de hombros.",["Abrí los brazos con el pecho apoyado.","Regresá controladamente."],"No hagas impulso con la espalda."),
-  extra("gemelo-sentado","Gemelos en máquina sentado","gemelos",["gemelo"],[],"Apoyá antepiés y acomodá la almohadilla sobre muslos según el equipo.",["Elevá los talones de manera controlada.","Bajá hasta un rango cómodo."],"No rebotes.")
+  extra("gemelo-sentado","Gemelos en máquina sentado","gemelos",["gemelo"],[],"Apoyá antepiés y acomodá la almohadilla sobre muslos según el equipo.",["Elevá los talones de manera controlada.","Bajá hasta un rango cómodo."],"No rebotes."),
+  free("sentadilla-barra","Sentadilla con barra","hack-squat",5,["cuadriceps","gluteo"],["isquios","core"],"Barra sobre los trapecios, dentro de una jaula con los seguros a la altura del punto más bajo. Anotá el peso total, con la barra.",["Bajá con el abdomen firme y los pies apoyados enteros.","Subí empujando el piso, con las rodillas en línea con los pies."],"No entrenes pesado sin seguros."),
+  free("sentadilla-copa","Sentadilla copa con mancuerna","hack-squat",2,["cuadriceps","gluteo"],["core"],"Sostené una mancuerna vertical contra el pecho.",["Bajá entre las piernas con el torso alto.","Subí con todo el pie apoyado."],"No dejes que la mancuerna te tire hacia adelante."),
+  free("estocadas","Estocadas con mancuernas","prensa",2,["cuadriceps","gluteo"],["isquios","core"],"Una mancuerna en cada mano. Anotá el peso de una y las repeticiones por pierna.",["Da un paso y bajá la rodilla de atrás cerca del piso.","Volvé empujando con la pierna de adelante."],"No apures el paso: primero el equilibrio."),
+  free("peso-muerto-rumano","Peso muerto rumano","isquios",5,["isquios","gluteo"],["espalda-baja"],"Barra o mancuernas pegadas a los muslos, rodillas apenas flexionadas. Anotá el peso total.",["Llevá la cadera hacia atrás con la espalda firme.","Volvé cuando sientas el estiramiento atrás de las piernas."],"No redondees la espalda para bajar más."),
+  free("press-banca","Press de banca con barra","press-pecho-maquina",5,["pecho"],["triceps","hombro-frontal"],"Ojos debajo de la barra, pies firmes. Anotá el peso total, con la barra.",["Bajá controlado hasta el pecho.","Empujá con los omóplatos juntos."],"No entrenes pesado sin seguros o alguien que te asista."),
+  free("press-mancuernas","Press de pecho con mancuernas","press-pecho-maquina",2,["pecho"],["triceps","hombro-frontal"],"Banco plano, una mancuerna en cada mano. Anotá el peso de una.",["Bajá hasta la altura del pecho.","Empujá sin chocarlas arriba."],"No abras los codos en cruz."),
+  free("flexiones","Flexiones de brazos","press-pecho-maquina",2.5,["pecho"],["triceps","hombro-frontal","core"],"Manos algo más abiertas que los hombros. Anotá 0 kg si no agregás peso.",["Bajá con el cuerpo en una sola línea.","Empujá hasta estirar los brazos."],"No dejes caer la cadera."),
+  free("dominadas","Dominadas","jalon",2.5,["dorsal"],["biceps","espalda-media"],"Colgate de la barra con los brazos estirados. Anotá solo el peso que agregues, o 0 kg.",["Llevá los codos hacia las costillas.","Bajá controlado hasta estirar."],"No uses impulso de piernas."),
+  free("remo-mancuerna","Remo con mancuerna","remo-maquina",2,["espalda-media","dorsal"],["biceps"],"Una mano y una rodilla sobre el banco, espalda firme. Repeticiones por lado.",["Llevá el codo hacia la cadera.","Bajá sin girar el torso."],"No tires con el cuello ni con envión."),
+  free("press-militar-mancuernas","Press de hombros con mancuernas","press-hombro-maquina",2,["hombro-frontal"],["triceps","hombro-lateral"],"Sentado con respaldo, mancuernas a la altura de los hombros. Anotá el peso de una.",["Empujá hacia arriba sin arquear la espalda.","Bajá controlado."],"No fuerces si te molesta el hombro."),
+  free("laterales-mancuernas","Vuelos laterales con mancuernas","laterales-maquina",1,["hombro-lateral"],[],"De pie, codos apenas flexionados. Anotá el peso de una.",["Subí hasta la altura de los hombros.","Bajá lento."],"No te balancees para subir."),
+  free("curl-mancuernas","Curl de bíceps con mancuernas","curl-predicador",1,["biceps"],[],"De pie o sentado, codos al costado del cuerpo. Anotá el peso de una.",["Subí sin mover los codos.","Bajá hasta estirar."],"No lleves la espalda hacia atrás."),
+  free("plancha","Plancha","crunch-maquina",2.5,["core"],[],"Antebrazos y puntas de pie apoyados. Anotá segundos en lugar de repeticiones y 0 kg.",["Mantené una línea de hombros a talones.","Respirá sin aflojar el abdomen."],"Cortá cuando se te caiga la cadera.")
 ];
-export function catalogById(id:string):Exercise|undefined{return CATALOG.find(e=>e.id===id);}
+// Ejercicios creados por la persona. El id lleva el músculo; el nombre viaja en
+// la fila del plan y se registra acá al leerlo.
+export const CUSTOM_KINDS = {
+  pecho: ["Pecho", "chest", ["pecho"]], espalda: ["Espalda", "back", ["dorsal", "espalda-media"]], hombros: ["Hombros", "shoulder", ["hombro-lateral"]],
+  biceps: ["Bíceps", "arm", ["biceps"]], triceps: ["Tríceps", "arm", ["triceps"]], cuadriceps: ["Cuádriceps", "quad", ["cuadriceps"]],
+  isquios: ["Isquiotibiales", "ham", ["isquios"]], gluteos: ["Glúteos", "glute", ["gluteo"]], gemelos: ["Gemelos", "calf", ["gemelo"]], abdomen: ["Abdomen", "core", ["core"]]
+} as const;
+export type CustomKind = keyof typeof CUSTOM_KINDS;
+const customs = new Map<string, Exercise>();
+const customKind = (id: string): CustomKind | null => {
+  const kind = /^propio-([a-z]+)-[a-z0-9-]{1,40}$/.exec(id)?.[1];
+  return kind && Object.hasOwn(CUSTOM_KINDS, kind) ? kind as CustomKind : null;
+};
+export function registerCustom(id: unknown, name: unknown): Exercise | null {
+  const kind = typeof id === "string" ? customKind(id) : null;
+  if (!kind) return null;
+  const label = typeof name === "string" && name.trim() ? name.trim().slice(0, 60) : "Ejercicio propio";
+  const ex = free(id as string, label, "prensa", 2.5, [...CUSTOM_KINDS[kind][2]], [], "Lo agregaste vos: hacelo con la técnica que ya conocés.", [], "");
+  customs.set(ex.id, ex);
+  return ex;
+}
+export function catalogById(id:string):Exercise|undefined{return CATALOG.find(e=>e.id===id)??customs.get(id);}
 const groupIds = {
   quad: ["prensa", "hack-squat", "extension-cuadriceps"],
   glute: ["hip-thrust","abductora"],
@@ -39,8 +76,15 @@ const groupIds = {
   core: ["crunch-maquina"]
 } as const;
 export type Group = keyof typeof groupIds;
+const freeGroups: Record<string, Group> = {
+  "sentadilla-barra": "quad", "sentadilla-copa": "quad", estocadas: "quad", "peso-muerto-rumano": "ham", "press-banca": "chest", "press-mancuernas": "chest",
+  flexiones: "chest", dominadas: "back", "remo-mancuerna": "back", "press-militar-mancuernas": "shoulder", "laterales-mancuernas": "shoulder", "curl-mancuernas": "arm", plancha: "core"
+};
 export const GROUP_LABEL: Record<Group, string> = { quad: "Piernas / cuádriceps", glute: "Glúteos", ham: "Isquiotibiales", chest: "Pecho", back: "Espalda", shoulder: "Hombros", arm: "Brazos", calf: "Gemelos", core: "Abdomen" };
 export function groupFor(id: string): Group {
+  const kind = customKind(id);
+  if (kind) return CUSTOM_KINDS[kind][1];
+  if (freeGroups[id]) return freeGroups[id];
   return (Object.keys(groupIds) as Group[]).find(g => (groupIds[g] as readonly string[]).includes(id)) ?? "core";
 }
 export const catalogIdOf = (ex: Exercise) => ex.catalogId ?? ex.id;
@@ -50,7 +94,7 @@ export function available(settings: Settings, inventory: Inventory): string[] {
   return CATALOG.filter(e => {
     if(settings.excluded?.includes(e.id))return false;
     const status = getMachine(inventory, settings.gym, e.id)?.status;
-    return settings.confirmedOnly ? status === "confirmed" : status !== "unavailable";
+    return settings.confirmedOnly && !e.free ? status === "confirmed" : status !== "unavailable";
   }).map(e => e.id);
 }
 export function rowFor(catalogId: string, id: string, settings: Settings): Row {
@@ -145,10 +189,12 @@ export function normalizePlan(raw: unknown): Plan | null {
   const days=p.days.slice(0,7).flatMap((d,i)=>{
     if (!d || !Array.isArray(d.rows)) return [];
     const rows=d.rows.slice(0,20).flatMap(r=>{
-      if(!r || typeof r.id!=="string" || !r.id.startsWith("p-"+p.id+"-") || !/^[a-zA-Z0-9-]{1,120}$/.test(r.id) || seen.has(r.id) || !catalogById(r.catalogId))return [];
+      if(!r || typeof r.id!=="string" || !r.id.startsWith("p-"+p.id+"-") || !/^[a-zA-Z0-9-]{1,120}$/.test(r.id) || seen.has(r.id))return [];
+      const own=registerCustom(r.catalogId,r.name);
+      if(!own&&!catalogById(r.catalogId))return [];
       seen.add(r.id);
       const lo=n(r.repMin,1,30,8);
-      return [{id:r.id,catalogId:r.catalogId,sets:n(r.sets,1,6,2),repMin:lo,repMax:n(r.repMax,lo,30,12),rest:n(r.rest,30,300,120)}];
+      return [{id:r.id,catalogId:r.catalogId,...(own?{name:own.name}:{}),sets:n(r.sets,1,6,2),repMin:lo,repMax:n(r.repMax,lo,30,12),rest:n(r.rest,30,300,120)}];
     });
     return [{id:"dia-"+(i+1),name:String(d.name??"Entrenamiento").slice(0,80),rows}];
   });

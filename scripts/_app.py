@@ -30,6 +30,7 @@ class App:
             self.button(f"{minutes} min").click()
         self.button("Seguir").click()
         self.button("Armar mi rutina").click()
+        self.button("Me sirve, empezar").click()
         self.button("Empezar entrenamiento").wait_for()
 
     def weight(self, kg):

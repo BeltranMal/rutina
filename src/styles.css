@@ -63,7 +63,7 @@ h3 { font-size: 1rem; font-weight: 700; margin: 20px 0 6px; }
 .icon-button { flex: none; width: 44px; height: 44px; display: grid; place-items: center; }
 .row-actions { display: flex; gap: 10px; margin: 16px 0; }
 .field { display: grid; gap: 6px; margin-top: 16px; font-weight: 600; font-size: .9375rem; }
-.field input, .field select, .inline-form input, .edit-row select, .edit-row input { width: 100%; min-width: 0; min-height: 48px; padding: 10px 12px; border: 1.5px solid var(--steel); border-radius: 10px; background: var(--surface); font-size: 1rem; font-weight: 500; }
+.field input, .field select, .inline-form input { width: 100%; min-width: 0; min-height: 48px; padding: 10px 12px; border: 1.5px solid var(--steel); border-radius: 10px; background: var(--surface); font-size: 1rem; font-weight: 500; }
 .field-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .inline-form { display: grid; grid-template-columns: 1fr auto; gap: 10px; margin-top: 12px; }
 .inline-form .secondary { width: auto; }
@@ -81,15 +81,15 @@ summary { cursor: pointer; font-weight: 600; padding: 10px 0; }
 .welcome { min-height: calc(100dvh - 34px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); display: flex; flex-direction: column; justify-content: space-between; gap: 24px; }
 .mascot { flex: 1; min-height: 200px; max-height: 420px; width: 100%; margin: auto 0; overflow: visible; }
 .m-shadow { fill: var(--line); }
-.m-limb { fill: none; stroke: var(--ink); stroke-width: 11; stroke-linecap: round; stroke-linejoin: round; }
-.m-hand { fill: var(--pin); }
-.m-plate { fill: var(--steel); }
-.m-pin { fill: var(--pin); }
-.m-ink { fill: var(--pin-ink); }
-.m-eyes .m-ink, .m-smile { fill: var(--ink); }
-.m-smile { fill: none; stroke: var(--ink); stroke-width: 6; stroke-linecap: round; }
-.m-wave { transform-origin: 230px 156px; animation: saludo .5s ease-in-out .4s 6 alternate; }
-@keyframes saludo { to { transform: rotate(20deg); } }
+.m-top { transform-origin: 50% 97%; animation: respira 2.4s ease-in-out infinite alternate; }
+.m-wave { transform-origin: 394px 218px; animation: saludo .45s ease-in-out .5s 8 alternate; }
+.m-cheer { animation: festejo .4s ease-in-out 8 alternate; }
+.m-eyes { transform-origin: 230px 248px; animation: parpadeo 4s 1.5s infinite; }
+.m-zzz { animation: respira 2.4s ease-in-out infinite alternate; }
+@keyframes respira { to { transform: scale(1.012, .982); } }
+@keyframes saludo { from { transform: rotate(-10deg); } to { transform: rotate(16deg); } }
+@keyframes festejo { to { transform: translateY(-10px); } }
+@keyframes parpadeo { 0%, 4%, 100% { transform: none; } 2% { transform: scaleY(.08); } }
 .welcome h1 { font-size: 3.5rem; font-stretch: 125%; font-weight: 900; }
 .welcome p { margin: 10px 0 20px; font-size: 1.0625rem; }
 .welcome .quiet { margin: 12px 0 0; text-align: center; font-size: .875rem; }
@@ -234,14 +234,44 @@ input[type=checkbox] { width: 22px; height: 22px; flex: none; accent-color: var(
 .day h2 { margin: 0; }
 .day header p { color: var(--soft); font-size: .9375rem; }
 .day header .over { color: var(--stop); }
-.board.compact li { padding-block: 7px; }
+.board.compact li { padding: 0; }
+.board.compact button { width: 100%; min-height: 58px; display: flex; align-items: center; gap: 12px; padding: 7px 20px; text-align: left; }
+.board.compact button:disabled { opacity: 1; }
+.board.compact button strong { flex: 1; }
+.board.compact button > span:last-child { color: var(--soft); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .board.compact .thumb { width: 42px; height: 42px; }
-.edit-row { padding: 14px 0; border-top: 1px solid var(--line); }
-.edit-numbers { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 8px; }
-.edit-numbers label { font-size: .8125rem; color: var(--soft); }
-.edit-numbers input { color: var(--ink); text-align: center; padding-inline: 4px; }
-.edit-actions { display: flex; gap: 20px; }
+.proposal, .with-mascot { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
+.proposal .mascot, .with-mascot .mascot { flex: none; width: 112px; min-height: 0; height: 108px; margin: 0; }
+.proposal p { margin-top: 8px; color: var(--soft); }
+.how-built { margin-top: 4px; border-block: 1px solid var(--line); }
+.how-built dl { margin-top: 14px; display: grid; gap: 14px; }
+.how-built dt { font-weight: 700; }
+.how-built dd { margin: 2px 0 0; }
+.how-built em { color: var(--soft); font-size: .875rem; font-style: normal; }
+.how-built .quiet:last-child { margin-bottom: 16px; }
+.tally { display: flex; flex-wrap: wrap; gap: 4px 18px; }
+.tally b { font-variant-numeric: tabular-nums; }
+.edit-list { margin: 14px -20px 12px; background: var(--surface); border-block: 1px solid var(--line); }
+.edit-list:empty { display: none; }
+.edit-list li + li { border-top: 1px solid var(--line); }
+.edit-head { width: 100%; min-height: 64px; display: flex; align-items: center; gap: 12px; padding: 8px 20px; text-align: left; }
+.edit-head .thumb { width: 46px; height: 46px; }
+.edit-head strong, .edit-head small { display: block; }
+.edit-head small { color: var(--soft); font-variant-numeric: tabular-nums; }
+.edit-body { padding: 4px 20px 14px; }
+.stepper { display: grid; grid-template-columns: 1fr 48px 56px 48px; align-items: center; margin-top: 10px; }
+.stepper button { height: 48px; border-radius: 10px; background: var(--steel); color: var(--steel-ink); font-size: 1.5rem; font-weight: 600; }
+.stepper output { text-align: center; font-weight: 700; font-size: 1.125rem; font-variant-numeric: tabular-nums; }
+.edit-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 16px; margin-top: 12px; }
 .edit-actions button { min-height: 44px; font-weight: 600; font-size: .9375rem; text-decoration: underline; text-underline-offset: 3px; }
+.edit-actions select { min-height: 44px; padding: 0 8px; border: 1.5px solid var(--steel); border-radius: 10px; background: var(--surface); }
+.edit-actions .danger { color: var(--stop); }
+.add-day { margin-top: 26px; }
+.create { margin-top: 20px; }
+.where.is-saved { color: var(--up); }
+.where.is-offline, .where.is-outdated { color: var(--stop); }
+.where + .secondary { margin-top: 12px; }
+.finished .mascot { display: block; flex: none; height: 200px; min-height: 0; margin: -20px 0 8px; }
 
 /* Progreso */
 .calendar { display: grid; grid-template-columns: repeat(8, 1fr); gap: 4px; margin-top: 18px; }

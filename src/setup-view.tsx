@@ -77,7 +77,7 @@ export function SetupView({ state, onSave, onCancel }: { state: State; onSave: (
         <label class="field">Peso corporal en kg (opcional)<input inputMode="decimal" value={weight} placeholder={activeWeight(prior)?.toString() ?? ""} onInput={(e) => setWeight(e.currentTarget.value)} /></label>
         <p class="quiet">Tu edad, altura y peso quedan en tu perfil. El objetivo, la experiencia y las máquinas determinan la rutina; las cargas se ajustan con las series que registres.</p>
         <details><summary>Ejercicios que querés evitar{excluded.length ? ` (${excluded.length})` : ""}</summary>
-          <div class="checks">{CATALOG.map((ex) => <label key={ex.id}><input type="checkbox" checked={excluded.includes(ex.id)} onChange={(e) => set("excluded", e.currentTarget.checked ? [...excluded, ex.id] : excluded.filter((x) => x !== ex.id))} />{ex.name}</label>)}</div>
+          <div class="checks">{CATALOG.filter((ex) => !ex.free).map((ex) => <label key={ex.id}><input type="checkbox" checked={excluded.includes(ex.id)} onChange={(e) => set("excluded", e.currentTarget.checked ? [...excluded, ex.id] : excluded.filter((x) => x !== ex.id))} />{ex.name}</label>)}</div>
         </details>
         <label class="check-row"><input type="checkbox" checked={settings.confirmedOnly} onChange={(e) => set("confirmedOnly", e.currentTarget.checked)} />Usar solo máquinas que confirmé en Ajustes</label>
         <p class="hint">Es una guía para adultos sanos. Si tenés una lesión o dolor, consultá antes con un profesional.</p>

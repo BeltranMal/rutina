@@ -40,7 +40,7 @@ with app() as a:
     assert "+10 kg" in session()
 
     # Editar la rutina no borra lo que levantás.
-    a.tab("Rutina"); a.button("Editar").click(); a.button("Guardar rutina").click(); a.saved(); a.tab("Hoy")
+    a.tab("Rutina"); a.button("Modificar").click(); a.button("Guardar rutina").click(); a.saved(); a.tab("Hoy")
     go("2026-11-16")
     assert "110" in first_row(), first_row()
     page.reload(); assert "110" in first_row()

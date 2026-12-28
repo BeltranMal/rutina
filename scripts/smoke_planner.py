@@ -22,6 +22,7 @@ with app() as a:
     a.button("Seguir").click(); a.button("Seguir").click()
     page.get_by_role("checkbox", name="Usar solo máquinas", exact=False).check()
     a.button("Armar mi rutina").click()
+    a.button("Me sirve, empezar").click()
     expect(page.locator(".board li")).to_have_count(5)
     assert page.locator(".board img").first.get_attribute("src").startswith("data:image"), "usa tu foto"
 
@@ -40,12 +41,13 @@ with app() as a:
     a.button("Crear desde cero", exact=False).click()
     a.button("Guardar rutina").click()
     page.get_by_role("alert").get_by_text("al menos un ejercicio").wait_for()
-    for add in page.get_by_role("button", name="Agregar ejercicio").all():
-        add.click()
-    page.get_by_label("Series").first.fill("4"); page.get_by_label("Series").first.blur()
+    for i in range(3):
+        page.get_by_role("button", name="Agregar ejercicio").nth(i).click()
+        page.get_by_role("dialog").get_by_role("button", name="Remo en máquina", exact=False).click()
+    a.button("Más: Series").click(); a.button("Más: Series").click()
     a.button("Guardar rutina").click()
     page.get_by_role("heading", name="Mi rutina", exact=True).wait_for()
-    assert "4 × " in page.locator(".board").first.inner_text()
+    assert "4 × " in page.locator(".board").nth(2).inner_text()
     a.button("Usar", exact=False).first.wait_for()
     assert page.get_by_text("Ganar músculo, 3 días").count() == 2
-    print("PASS: inventario, foto, solo confirmadas, salto propio, editor y rutinas guardadas")
+    print("PASS: inventario, foto, solo confirmadas, salto propio, rutina desde cero y rutinas guardadas")

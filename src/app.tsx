@@ -46,6 +46,7 @@ function Main({ profile, changeProfile, route, go }: { profile: Profile; changeP
   const { state } = store;
   const now = useNow();
   const index = useMemo(() => indexHistory(state), [state]);
+  const [proposal, setProposal] = useState(false);
   const [active, setActive] = useState<{ week: number; day: string } | null>(null);
 
   // Fijar la sesión al entrar: al completar la última serie "qué toca" pasa al
@@ -58,6 +59,7 @@ function Main({ profile, changeProfile, route, go }: { profile: Profile; changeP
     if (t.mode === "active") setActive({ week: t.week, day: t.day });
     else go("hoy", true);
   }, [route, store.ready]);
+  useEffect(() => { if (route !== "rutina" && route !== "armar") setProposal(false); }, [route]);
 
   if (!store.ready) return <main class="notice" role="status">Cargando tu rutina…</main>;
   if (!store.loaded) return (
@@ -84,12 +86,12 @@ function Main({ profile, changeProfile, route, go }: { profile: Profile; changeP
   const inSession = route === "sesion" && !empty && active !== null;
   const setup = route === "armar";
 
-  const view = setup ? <SetupView state={state} onCancel={leave} onSave={(p, newPlan) => { store.saveCoachProfile(p, newPlan); leave(); }} />
+  const view = setup ? <SetupView state={state} onCancel={leave} onSave={(p, newPlan) => { store.saveCoachProfile(p, newPlan); setProposal(true); go("rutina", true); }} />
     : route === "ajustes" ? <SettingsView store={store} profile={profile} changeProfile={changeProfile} onMachines={() => go("maquinas")} />
     : route === "maquinas" ? <MachinesView inventory={state.inventory} gym={plan?.settings.gym ?? state.coachProfile?.settings.gym} onChange={store.updateInventory} onBack={() => go("ajustes")} />
     : empty ? <Welcome onStart={() => go("armar")} />
     : inSession ? <SessionView key={active.week + active.day} store={store} index={index} week={active.week} day={active.day} onLeave={leave} onReopen={() => store.reopenSession(closedKey(plan, active.week, active.day))} onFinish={() => store.closeSession(closedKey(plan, active.week, active.day))} />
-    : route === "rutina" ? <PlanView store={store} busy={next.mode === "active"} onSetup={() => go("armar")} onTrain={(day) => start(day, state.week)} />
+    : route === "rutina" ? <PlanView store={store} busy={next.mode === "active"} proposal={proposal} onAccept={() => { setProposal(false); leave(); }} onSetup={() => go("armar")} onTrain={(day) => start(day, state.week)} />
     : route === "progreso" ? <ProgressView store={store} index={index} now={now} />
     : <TodayView state={state} index={index} now={now} today={next} onStart={() => start()} upgrade={upgrade !== null} onUpgrade={addVolume} />;
 

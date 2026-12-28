@@ -25,6 +25,7 @@ with app() as a:
     page.get_by_text("Ejercicios que querés evitar").click()
     page.get_by_role("checkbox", name="Prensa de piernas", exact=True).check()
     a.button("Armar mi rutina").click()
+    a.button("Me sirve, empezar").click()
     page.locator(".board").wait_for()
     assert "Prensa de piernas" not in page.locator(".board").inner_text()
     assert " kg" not in page.locator(".board").inner_text(), "no se inventan pesos"

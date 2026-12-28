@@ -1,6 +1,6 @@
 // Cachear el HTML y sus assets versionados juntos para que la primera visita
 // ya funcione offline. No borrar cachés de las otras apps de GitHub Pages.
-const CACHE = "rutina-v7";
+const CACHE = "rutina-v8";
 const ROOT = new URL(self.registration.scope).pathname;
 // Un Vary: Origin no puede dejar afuera un asset ya guardado.
 const MATCH = { ignoreVary: true };
@@ -42,7 +42,7 @@ self.addEventListener("fetch", (event) => {
   const req = event.request;
   if (req.method !== "GET") return;
   const url = new URL(req.url);
-  if (url.origin !== self.location.origin || !url.pathname.startsWith(ROOT)) return;
+  if (url.origin !== self.location.origin || !url.pathname.startsWith(ROOT) || url.pathname.startsWith(ROOT + "api/")) return;
 
   if (req.mode === "navigate") {
     event.respondWith((async () => {

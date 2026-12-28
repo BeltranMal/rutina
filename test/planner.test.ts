@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import {test} from "node:test";
-import { available, CATALOG, DEFAULT_SETTINGS, generatePlan, groupFor, machineKey, clonePlan, weeklyCoverage, estimateMinutes, planExercises } from "../src/planner.ts";
+import { available, CATALOG, catalogById, DEFAULT_SETTINGS, generatePlan, groupFor, machineKey, clonePlan, weeklyCoverage, estimateMinutes, planExercises } from "../src/planner.ts";
 import { EMPTY, currentPlan, savePlan, activatePlan, sanitize, fromBackup, toBackup, sessionSummary } from "../src/state.ts";
 import {slotKey} from "../src/program.ts";
 
@@ -23,7 +23,7 @@ test("solo confirmadas nunca sugiere máquinas desconocidas ni no disponibles",(
  const inventory={[machineKey(gym,"prensa")]:{status:"confirmed" as const},[machineKey(gym,"hack-squat")]:{status:"unavailable" as const}};
  const settings={...DEFAULT_SETTINGS,confirmedOnly:true};
  const p=generatePlan(settings,inventory,"a","now");
- assert.deepEqual(available(settings,inventory),["prensa"]);
+ assert.deepEqual(available(settings,inventory).filter(id=>!catalogById(id)?.free),["prensa"]);
  assert.ok(p.days.every(d=>d.rows.every(r=>r.catalogId==="prensa")));
  assert.equal(p.provisional,false);assert.ok(!available(DEFAULT_SETTINGS,inventory).includes("hack-squat"));
 });

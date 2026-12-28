@@ -12,9 +12,9 @@ export function Welcome({ onStart }: { onStart: () => void }) {
       <Mascot />
       <div>
         <h1>¡Hola!</h1>
-        <p>Soy Rutina. Te digo qué hacer hoy, con cuánto peso y cuándo subir. Respondé unas preguntas y armamos tu semana.</p>
+        <p>Soy Rutina. Te propongo qué hacer, con cuánto peso y cuándo subir. Vos cambiás lo que quieras.</p>
         <button type="button" class="primary" onClick={onStart}>Armar mi rutina</button>
-        <p class="quiet">Sin cuenta. Todo queda guardado en este teléfono.</p>
+        <p class="quiet">Sin cuenta. Funciona también sin señal.</p>
       </div>
     </section>
   );
@@ -70,8 +70,10 @@ export function TodayView(props: { state: State; index: HistoryIndex; now: numbe
   return (
     <section class="today">
       <p class="date">{capital(longDate(now))}</p>
-      <h1>{title}</h1>
-      <p class="lead">{subtitle}{today.mode !== "active" && ups > 0 ? ` Subís de peso en ${ups === 1 ? "un ejercicio" : ups + " ejercicios"}.` : ""}</p>
+      <div class={today.mode === "rest" || today.mode === "done" ? "with-mascot" : ""}><div>
+        <h1>{title}</h1>
+        <p class="lead">{subtitle}{today.mode !== "active" && ups > 0 ? ` Subís de peso en ${ups === 1 ? "un ejercicio" : ups + " ejercicios"}.` : ""}</p>
+      </div>{today.mode === "rest" || today.mode === "done" ? <Mascot pose="descansa" /> : null}</div>
       <WeekStrip state={state} now={now} />
 
       <h2>{today.mode === "train" || today.mode === "active" ? "Lo que hacés hoy" : "Lo que viene"}</h2>

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { MovementStage } from "./figure.tsx";
 import { localDay, previousSessions, sessionExercises, stepFor, targetFor, today, type HistoryIndex } from "./history.ts";
+import { Mascot } from "./mascot.tsx";
 import { available, catalogById, catalogIdOf, getMachine, groupFor, machineKey, planDays } from "./planner.ts";
 import { formatRest, slotKey, type Exercise } from "./program.ts";
 import { EFFORT, estimatedMax, nextSet, warmup, workOf, type Target } from "./progression.ts";
@@ -250,12 +251,12 @@ function Technique({ store, ex, index, week, onClose }: { store: Store; ex: Exer
     <Sheet title={ex.name} onClose={onClose}>
       {machine?.photo ? <img class="own-photo" src={machine.photo} alt="Tu máquina" /> : null}
       <h3>Preparación</h3><p>{ex.setup}</p>
-      <h3>Movimiento</h3><ol class="cues">{ex.cues.map((c) => <li key={c}>{c}</li>)}</ol>
-      <p class="avoid"><strong>Evitá:</strong> {ex.error}</p>
+      {ex.cues.length ? <><h3>Movimiento</h3><ol class="cues">{ex.cues.map((c) => <li key={c}>{c}</li>)}</ol>
+      <p class="avoid"><strong>Evitá:</strong> {ex.error}</p></> : null}
       {ex.hasReference !== false ? <details><summary>Ver el movimiento animado</summary><MovementStage ex={ex} /></details> : null}
       {plan ? (
         <><h3>Ajustar</h3>
-        <label class="field">Salto de peso de esta máquina
+        <label class="field">{ex.free ? "Salto de peso" : "Salto de peso de esta máquina"}
           <select value={step} onChange={(e) => store.updateInventory({ [machineKey(plan.settings.gym, catalogIdOf(ex))]: { ...(machine ?? { status: "candidate" }), step: Number(e.currentTarget.value) } })}>
             {[...new Set([...STEPS, step])].sort((a, b) => a - b).map((s) => <option key={s} value={s}>{kgText(s)} kg</option>)}
           </select>
@@ -310,6 +311,7 @@ function Finished({ store, index, week, day, list, onLeave, onBack }: { store: S
   const isToday = next.nextDate === localDay(Date.now());
   return (
     <section class="finished">
+      <Mascot pose="festeja" />
       <h1>{better ? `Mejoraste en ${better === 1 ? "un ejercicio" : better + " ejercicios"}` : "Sesión terminada"}</h1>
       <p class="lead">{summary.sets} {summary.sets === 1 ? "serie" : "series"} y {Math.round(summary.volume).toLocaleString("es-AR")} kg levantados en total. {isToday ? "" : `Volvés el ${dayName(fromLocalDay(next.nextDate).getDay())}.`}</p>
       <ul class="results">{rows.map((r) => <li key={r.ex.id}><span>{r.ex.name}</span><b>{kgText(r.now.kg)} kg × {r.now.reps}</b>{r.change ? <em class={r.better ? "up" : ""}>{r.change}</em> : null}</li>)}</ul>

@@ -3,6 +3,8 @@ import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { slotKey, type Exercise } from "./program.ts";
 import { type Plan, type Inventory } from "./planner.ts";
 import { carryClosed } from "./history.ts";
+import { BLANK, merge, same } from "./merge.ts";
+import { STATE_VERSION, customServer, pull, push, saveServer, type Remote, type SyncBase, type SyncStatus } from "./sync.ts";
 import {
   EMPTY,
   clampKg,
@@ -52,6 +54,7 @@ export type Store = {
   loaded: boolean;
   saveStatus: "saving" | "saved" | "error";
   retry: () => void;
+  sync: { status: SyncStatus; savedAt: string | null; now: () => void; connect: (server: string) => Promise<void> };
   logSet: (ex: Exercise, setIndex: number, reps: number, kg: number, rir: number | null) => void;
   startSession: (week: number) => void;
   closeSession: (key: string) => void;
@@ -75,14 +78,21 @@ export function useStore(profile: Profile): Store {
   const alive = useRef(true);
   // Si no pudimos leer, no pisar un historial posiblemente existente con el vacío.
   const readOk = useRef(false);
+  const [sync, setSync] = useState<{ status: SyncStatus; savedAt: string | null }>({ status: "off", savedAt: null });
+  const agreed = useRef<SyncBase | null>(null);
+  const syncing = useRef(false);
+  const again = useRef(false);
+  const timer = useRef(0);
 
   const load = useCallback(() => {
     setReady(false);
     setSaveStatus("saving");
-    void (pending.get(key) ?? Promise.resolve()).catch(() => {}).then(() =>
-      tx("readonly", (s) => s.get(key) as IDBRequest<unknown>)
-    ).then((raw) => {
+    void (pending.get(key) ?? Promise.resolve()).catch(() => {}).then(() => Promise.all([
+      tx("readonly", (s) => s.get(key) as IDBRequest<unknown>),
+      tx("readonly", (s) => s.get("sync:" + key) as IDBRequest<SyncBase | undefined>)
+    ])).then(([raw, base]) => {
       if (!alive.current) return;
+      agreed.current = base ?? null;
       readOk.current = true;
       latest.current = sanitize(raw);
       setState(latest.current);
@@ -102,12 +112,13 @@ export function useStore(profile: Profile): Store {
     return () => { alive.current = false; };
   }, [load]);
 
-  const persist = useCallback((next: State) => {
+  const persist = useCallback((next: State, base?: SyncBase | null) => {
     if (!readOk.current) { setSaveStatus("error"); return; }
     const version = ++revision.current;
     setSaveStatus("saving");
     const work = (pending.get(key) ?? Promise.resolve()).catch(() => {}).then(async () => {
-      await tx("readwrite", (s) => s.put(next, key));
+      // En la misma transacción: una base más nueva que el estado parecería un borrado.
+      await tx("readwrite", (s) => { if (base) s.put(base, "sync:" + key); else if (base === null) s.delete("sync:" + key); return s.put(next, key); });
     });
     pending.set(key, work);
     void work.then(() => {
@@ -117,13 +128,78 @@ export function useStore(profile: Profile): Store {
     });
   }, [key]);
 
+  const runSync = useCallback(async () => {
+    clearTimeout(timer.current);
+    if (!readOk.current || !alive.current) return;
+    if (syncing.current) { again.current = true; return; }
+    syncing.current = true;
+    const known = () => customServer() !== "" || agreed.current !== null;
+    try {
+      let remote: Remote = await pull(profile);
+      for (let attempt = 0; attempt < 5; attempt++) {
+        if (!alive.current) return;
+        if (remote.version > STATE_VERSION) { setSync((s) => ({ ...s, status: "outdated" })); return; }
+        const last = agreed.current;
+        // Otra base de datos, o una restaurada de antes: no hay punto en común.
+        const base = last && last.id === remote.id && last.rev <= remote.rev ? last.base : BLANK;
+        const mine = latest.current;
+        const theirs = remote.state ? sanitize(remote.state) : BLANK;
+        const merged = merge(base, mine, theirs);
+        let { rev, savedAt } = remote;
+        if (!same(merged, theirs)) {
+          setSync((s) => ({ ...s, status: "saving" }));
+          const result = await push(profile, rev, merged);
+          if ("conflict" in result) { remote = result.conflict; continue; }
+          ({ rev, savedAt } = result);
+        }
+        if (!alive.current) return;
+        if (!last || last.id !== remote.id || last.rev !== rev || !same(merged, mine)) {
+          agreed.current = { id: remote.id, rev, base: merged };
+          // Lo que se registró mientras viajaba el pedido se conserva encima.
+          latest.current = merge(mine, latest.current, merged);
+          setState(latest.current);
+          persist(latest.current, agreed.current);
+        }
+        setSync({ status: "saved", savedAt });
+        return;
+      }
+      throw new Error("Demasiados cambios a la vez");
+    } catch {
+      if (!alive.current) return;
+      setSync((s) => ({ ...s, status: known() ? "offline" : "off" }));
+      if (known()) timer.current = window.setTimeout(() => void runSync(), 60_000);
+    } finally {
+      syncing.current = false;
+      if (again.current && alive.current) { again.current = false; void runSync(); }
+    }
+  }, [persist, profile]);
+
+  useEffect(() => {
+    if (!ready) return;
+    void runSync();
+    const wake = () => void runSync();
+    addEventListener("online", wake);
+    document.addEventListener("visibilitychange", wake);
+    return () => { clearTimeout(timer.current); removeEventListener("online", wake); document.removeEventListener("visibilitychange", wake); };
+  }, [ready, runSync]);
+
+  const connect = useCallback(async (server: string) => {
+    if (server) await pull(profile, server);
+    else if (agreed.current) { agreed.current = null; persist(latest.current, null); }
+    saveServer(server);
+    setSync({ status: "off", savedAt: null });
+    await runSync();
+  }, [persist, profile, runSync]);
+
   const update = useCallback((fn: (prev: State) => State) => {
     if (!readOk.current) return;
     const next = fn(latest.current);
     latest.current = next;
     setState(next);
     persist(next);
-  }, [persist]);
+    clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => void runSync(), 1500);
+  }, [persist, runSync]);
 
   const retry = useCallback(() => {
     if (!readOk.current) load();
@@ -180,5 +256,5 @@ export function useStore(profile: Profile): Store {
   const selectPlan = useCallback((id: string|null)=>update(prev=>activatePlan(prev,id)),[update]);
   const updateInventory = useCallback((inventory: Inventory)=>update(prev=>({...prev,inventory:{...prev.inventory,...inventory}})),[update]);
   const saveCoachProfile=useCallback((profile:CoachProfile, plan?:Plan)=>update(prev=>{const next={...prev,coachProfile:normalizeCoach(profile)};return plan?savePlan(next,plan):next}),[update]);
-  return { saveCoachProfile, saveTrainingPlan, selectPlan, updateInventory, state, ready, loaded: readOk.current, saveStatus, retry, logSet, startSession, closeSession, reopenSession, swapExercise, markExported, replace };
+  return { sync: { ...sync, now: () => void runSync(), connect }, saveCoachProfile, saveTrainingPlan, selectPlan, updateInventory, state, ready, loaded: readOk.current, saveStatus, retry, logSet, startSession, closeSession, reopenSession, swapExercise, markExported, replace };
 }

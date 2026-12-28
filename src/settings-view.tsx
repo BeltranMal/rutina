@@ -1,6 +1,7 @@
 import { useRef, useState } from "preact/hooks";
 import { blankProfile, normalizeCoach } from "./coach-profile.ts";
 import { currentPlan, daysSinceExport, fromBackup, toBackup } from "./state.ts";
+import { customServer, parseServer } from "./sync.ts";
 import type { Profile, Store } from "./store.ts";
 import { parseNumber } from "./ui.tsx";
 
@@ -40,8 +41,42 @@ export function SettingsView({ store, profile, changeProfile, onMachines }: { st
       <ul class="links"><li><button type="button" onClick={onMachines}><span><strong>Máquinas de tu gimnasio</strong><small>Marcá cuáles hay y guardá sus fotos</small></span>Abrir</button></li></ul>
 
       {standalone ? null : <><h2>Usala como app</h2><p>En iPhone, abrila en Safari, tocá Compartir y "Agregar a inicio". En Android, menú de Chrome y "Instalar app". Se abre a pantalla completa y funciona sin señal.</p></>}
+      <Server store={store} />
       <Backup store={store} profile={profile} />
     </section>
+  );
+}
+
+function Server({ store }: { store: Store }) {
+  const { status, savedAt, now, connect } = store.sync;
+  const [address, setAddress] = useState(customServer);
+  const [busy, setBusy] = useState(false);
+  const [issue, setIssue] = useState("");
+  const when = savedAt ? new Date(savedAt).toLocaleString("es-AR", { day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit" }) : null;
+  async function save(text: string) {
+    const url = text.trim() ? parseServer(text) : "";
+    if (url === null) { setIssue("Esa dirección no sirve. Tiene que ser https, por ejemplo mi-server.ts.net:8443."); return; }
+    setBusy(true); setIssue("");
+    try { await connect(url); setAddress(url); }
+    catch { setIssue("No encontré Rutina en esa dirección. Revisá que el servidor esté prendido y que Tailscale esté conectado."); }
+    finally { setBusy(false); }
+  }
+  return (
+    <>
+      <h2>Dónde se guarda</h2>
+      <p class={"where is-" + status}>{
+        status === "saved" ? `En tu servidor${when ? `, última vez el ${when}` : ""}, y en este teléfono. Si lo cambiás o lo perdés, abrís la app y sigue todo ahí.`
+        : status === "saving" ? "Guardando en tu servidor…"
+        : status === "offline" ? "Tu servidor no responde. Lo nuevo queda en este teléfono y se sube solo cuando vuelva."
+        : status === "outdated" ? "El servidor tiene datos de una versión más nueva. Cerrá la app y volvé a abrirla para actualizarla."
+        : "Solo en este teléfono. Conectá tu servidor para no perder nada si lo cambiás."}</p>
+      {status !== "off" ? <button type="button" class="secondary" onClick={now}>Sincronizar ahora</button> : null}
+      <details open={status === "off"}><summary>{status === "off" ? "Conectar un servidor" : "Usar otro servidor"}</summary>
+        <label class="field">Dirección<input inputMode="url" autocapitalize="off" autocomplete="off" spellcheck={false} value={address} placeholder="mi-server.ts.net:8443" onInput={(e) => setAddress(e.currentTarget.value)} /></label>
+        <div class="row-actions"><button type="button" class="secondary" disabled={busy || !address.trim()} onClick={() => void save(address)}>{busy ? "Conectando…" : "Conectar"}</button>{customServer() ? <button type="button" class="secondary" disabled={busy} onClick={() => { setAddress(""); void save(""); }}>Desconectar</button> : null}</div>
+        {issue ? <p role="alert" class="field-error">{issue}</p> : null}
+      </details>
+    </>
   );
 }
 
@@ -51,6 +86,7 @@ function Backup({ store, profile }: { store: Store; profile: Profile }) {
   const { state } = store;
   const days = daysSinceExport(state, Date.now());
   const logged = Object.keys(state.log).length > 0;
+  const synced = store.sync.status !== "off";
 
   function download() {
     const now = new Date();
@@ -76,7 +112,7 @@ function Backup({ store, profile }: { store: Store; profile: Profile }) {
   return (
     <>
       <h2>Copia de seguridad</h2>
-      <p class={logged && (days === null || days >= 14) ? "stale" : ""}>{!logged ? "Tu historial vive solo en este teléfono." : days === null ? "Todavía no guardaste ninguna copia. Si se borran los datos del navegador, perdés el historial." : days === 0 ? "Guardaste una copia hoy." : `Tu última copia es de hace ${days} ${days === 1 ? "día" : "días"}.`}</p>
+      <p class={!synced && logged && (days === null || days >= 14) ? "stale" : ""}>{synced ? "Un archivo aparte, por si querés tener tu propia copia." : !logged ? "Tu historial vive solo en este teléfono." : days === null ? "Todavía no guardaste ninguna copia. Si se borran los datos del navegador, perdés el historial." : days === 0 ? "Guardaste una copia hoy." : `Tu última copia es de hace ${days} ${days === 1 ? "día" : "días"}.`}</p>
       <div class="row-actions"><button type="button" class="secondary" onClick={download}>Guardar copia</button><button type="button" class="secondary" onClick={() => file.current?.click()}>Restaurar</button></div>
       {error ? <p role="alert" class="field-error">{error}</p> : null}
       <input ref={file} type="file" accept="application/json,.json" hidden onChange={(e) => void restore(e.currentTarget)} />
