@@ -6,7 +6,8 @@ import type { Exercise } from "./program.ts";
 import { currentPlan } from "./state.ts";
 import type { Store } from "./store.ts";
 import { Mascot } from "./mascot.tsx";
-import { DAY_LETTERS, GymSelect, Icon, Sheet, Thumb, dayName } from "./ui.tsx";
+import { GymPicker } from "./gym-picker.tsx";
+import { DAY_LETTERS, Icon, Sheet, Thumb, dayName } from "./ui.tsx";
 import { missingGroups, reasons } from "./why.ts";
 
 const newId = () => crypto.randomUUID();
@@ -186,7 +187,7 @@ function Editor({ store, initial, row, onSave, onClose }: { store: Store; initia
         );
       })}
       {draft.days.length < 7 ? <button type="button" class="secondary add-day" onClick={() => setDays((days) => [...days, { id: "nuevo-" + newId(), name: "Entrenamiento", rows: [] }])}>Agregar día</button> : null}
-      <label class="field">Gimnasio<GymSelect value={draft.settings.gym} onChange={(gym) => change({ settings: { ...draft.settings, gym } })} /></label>
+      <GymPicker value={draft.settings.gym} onChange={(gym) => change({ settings: { ...draft.settings, gym } })} />
       {issue ? <p role="alert" class="field-error">{issue}</p> : null}
       <div class="dock pair"><button type="button" class="secondary" onClick={close}>Descartar</button><button type="button" class="primary" onClick={save}>Guardar rutina</button></div>
       {picking ? <Picker store={store} plan={draft} day={draft.days[picking.day]} current={draft.days[picking.day].rows.find((r) => r.id === picking.row)?.catalogId} onPick={choose} onClose={() => setPicking(null)} /> : null}

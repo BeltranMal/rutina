@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { GYM_ZONES, RETIRED_GYMS, gymById } from "../src/gyms.ts";
+import { GYM_ZONES, RETIRED_GYMS, gymById, searchGyms } from "../src/gyms.ts";
 import { DEFAULT_SETTINGS, machineKey, normalizeInventory, normalizeSettings } from "../src/planner.ts";
 
 const gyms = GYM_ZONES.flatMap((z) => z.gyms);
@@ -27,4 +27,15 @@ test("una sede o una máquina desconocida se descarta", () => {
   assert.equal(normalizeSettings({ ...DEFAULT_SETTINGS, gym: "inventado" }).gym, DEFAULT_SETTINGS.gym);
   const machine = { status: "confirmed" };
   assert.deepEqual(normalizeInventory({ "inventado/prensa": machine, "otro/nada": machine, "otro/prensa/x": machine, "__proto__/prensa": machine }), {});
+});
+
+test("el buscador encuentra por nombre, barrio o zona, sin importar tildes ni mayúsculas", () => {
+  const ids = (q: string) => searchGyms(q).map((g) => g.id);
+  assert.ok(ids("NUNEZ").includes("sportclub-libertador"), "por barrio");
+  assert.deepEqual(ids("nunez"), ids("Núñez"));
+  assert.equal(ids("belgrano r")[0], "sportclub-belgrano-r");
+  assert.ok(ids("sportclub palermo").includes("sportclub-soler"));
+  assert.ok(ids("tucu").includes("sportclub-tucuman"));
+  assert.deepEqual(ids("zzz"), []);
+  assert.deepEqual(ids("  "), []);
 });

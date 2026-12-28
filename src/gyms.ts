@@ -146,3 +146,14 @@ export const RETIRED_GYMS: Gym[] = [
 const byId = new Map([...GYM_ZONES.flatMap((z) => z.gyms), OTHER_GYM, ...RETIRED_GYMS].map((g) => [g.id, g]));
 export const isGym = (id: unknown): id is string => typeof id === "string" && byId.has(id);
 export const gymById = (id: string): Gym => byId.get(id) ?? OTHER_GYM;
+
+const plain = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+const words = (s: string) => plain(s).split(/[^a-z0-9]+/).filter(Boolean);
+/** Sedes donde cada palabra buscada empieza alguna del nombre, el barrio o la zona. Primero las que coinciden por nombre. */
+export function searchGyms(query: string): Gym[] {
+  const wanted = words(query);
+  if (!wanted.length) return [];
+  const has = (text: string) => { const w = words(text); return wanted.every((q) => w.some((x) => x.startsWith(q))); };
+  const found = GYM_ZONES.flatMap(({ zone, gyms }) => gyms.filter((g) => has(`${g.name} ${g.area} ${zone}`)));
+  return [...found.filter((g) => has(g.name)), ...found.filter((g) => !has(g.name))];
+}

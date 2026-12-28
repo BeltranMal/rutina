@@ -210,6 +210,16 @@ summary { cursor: pointer; font-weight: 600; padding: 10px 0; }
 .picker span:not(.thumb) { flex: 1; }
 .picker strong, .picker small { display: block; font-weight: 600; }
 .picker small { color: var(--soft); font-weight: 400; }
+.gym-button { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 56px; padding: 8px 14px; border: 1.5px solid var(--steel); border-radius: 10px; background: var(--surface); text-align: left; }
+.gym-button strong, .gym-button small { display: block; }
+.gym-button small { color: var(--soft); font-weight: 400; }
+.gym-button > [aria-hidden] { font-size: .875rem; text-decoration: underline; text-underline-offset: 3px; }
+.gym-sheet { height: calc(88dvh - 88px - env(safe-area-inset-bottom)); font-weight: 400; font-size: 1rem; }
+.gym-sheet .gym-search { position: sticky; top: 60px; z-index: 1; }
+.gym-sheet summary { min-height: 52px; padding: 14px 0; font-weight: 600; border-bottom: 1px solid var(--line); cursor: pointer; }
+.gym-sheet summary small { color: var(--soft); font-weight: 400; }
+.gym-sheet details .picker { padding-left: 16px; }
+.gym-none { padding: 20px 0; }
 .picker [aria-current] strong { text-decoration: underline 3px var(--pin); text-underline-offset: 4px; }
 .cues { list-style: decimal; padding-left: 20px; display: grid; gap: 6px; }
 .avoid { margin-top: 14px; }
