@@ -79,7 +79,17 @@ summary { cursor: pointer; font-weight: 600; padding: 10px 0; }
 
 /* Bienvenida */
 .welcome { min-height: calc(100dvh - 34px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); display: flex; flex-direction: column; justify-content: space-between; gap: 24px; }
-.welcome img { width: calc(100% + 40px); max-width: none; margin: calc(-10px - env(safe-area-inset-top)) -20px 0; flex: 1; min-height: 200px; object-fit: cover; }
+.mascot { flex: 1; min-height: 200px; max-height: 420px; width: 100%; margin: auto 0; overflow: visible; }
+.m-shadow { fill: var(--line); }
+.m-limb { fill: none; stroke: var(--ink); stroke-width: 11; stroke-linecap: round; stroke-linejoin: round; }
+.m-hand { fill: var(--pin); }
+.m-plate { fill: var(--steel); }
+.m-pin { fill: var(--pin); }
+.m-ink { fill: var(--pin-ink); }
+.m-eyes .m-ink, .m-smile { fill: var(--ink); }
+.m-smile { fill: none; stroke: var(--ink); stroke-width: 6; stroke-linecap: round; }
+.m-wave { transform-origin: 230px 156px; animation: saludo .5s ease-in-out .4s 6 alternate; }
+@keyframes saludo { to { transform: rotate(20deg); } }
 .welcome h1 { font-size: 3.5rem; font-stretch: 125%; font-weight: 900; }
 .welcome p { margin: 10px 0 20px; font-size: 1.0625rem; }
 .welcome .quiet { margin: 12px 0 0; text-align: center; font-size: .875rem; }
@@ -270,4 +280,4 @@ input[type=checkbox] { width: 22px; height: 22px; flex: none; accent-color: var(
 .machine details { margin-top: 4px; }
 
 @media (max-height: 740px) { .stack > :first-child, .stack > :last-child { display: none; } }
-@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }

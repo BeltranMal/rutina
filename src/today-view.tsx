@@ -1,5 +1,6 @@
 import { addDays, dayStatus, localDay, monday, sessionExercises, targetFor, trainedDates, weekdaysOf, type HistoryIndex, type Today } from "./history.ts";
 import { estimateMinutes, planDays } from "./planner.ts";
+import { Mascot } from "./mascot.tsx";
 import { currentPlan, type State } from "./state.ts";
 import { DAY_LETTERS, Thumb, dayName, fromLocalDay, kgText, longDate } from "./ui.tsx";
 
@@ -8,10 +9,10 @@ const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 export function Welcome({ onStart }: { onStart: () => void }) {
   return (
     <section class="welcome">
-      <img src={import.meta.env.BASE_URL + "ref/remo-maquina-1.webp"} alt="" />
+      <Mascot />
       <div>
-        <h1>Rutina</h1>
-        <p>Te dice qué hacer hoy, con cuánto peso y cuándo subir. Respondé cinco preguntas y armamos tu semana.</p>
+        <h1>¡Hola!</h1>
+        <p>Soy Rutina. Te digo qué hacer hoy, con cuánto peso y cuándo subir. Respondé unas preguntas y armamos tu semana.</p>
         <button type="button" class="primary" onClick={onStart}>Armar mi rutina</button>
         <p class="quiet">Sin cuenta. Todo queda guardado en este teléfono.</p>
       </div>
