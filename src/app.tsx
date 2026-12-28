@@ -2,10 +2,7 @@ import type { JSX } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import {
   MUSCLE,
-  PROGRAM,
   easeInOut,
-  exerciseById,
-  exercisesForDay,
   formatRest,
   poseAt,
   progressionFor,
@@ -16,6 +13,8 @@ import {
   type Pose
 } from "./program.ts";
 import { useStore, type Profile } from "./store.ts";
+import { PlannerView, EquipmentView } from "./planner-view.tsx";
+import { DEFAULT_SETTINGS, catalogIdOf, getMachine, planDays, planExercises, type GymId, type Plan } from "./planner.ts";
 import {
   daysSinceExport,
   emptyEntry,
@@ -24,6 +23,7 @@ import {
   toBackup,
   secondsRemaining,
   sessionSummary,
+  currentPlan,
   type SetEntry,
   type State
 } from "./state.ts";
@@ -560,15 +560,32 @@ export function App() {
 }
 
 function Workout({ profile, changeProfile }: { profile: Profile; changeProfile: (next: Profile) => void }) {
-  const { state, ready, loaded, saveStatus, retry, logSet, setWeight, setWeek, markExported, replace } = useStore(profile);
+  const { state, ready, loaded, saveStatus, retry, logSet, setWeight, setRir, setWeek, markExported, replace, saveTrainingPlan, selectPlan, updateInventory } = useStore(profile);
 
-  const [day, setDay] = useState(todayDefaultDay());
+  const [view,setView]=useState<"plan"|"training"|"machines">("plan");
+  const [gym,setGym]=useState<GymId>(DEFAULT_SETTINGS.gym);
+  const [chosenDay, setDay] = useState(todayDefaultDay());
   const [openId, setOpenId] = useState<string | null>(null);
   const [rest, setRest] = useState<{ seconds: number; deadline: number; nonce: number } | null>(null);
   const detailRef = useRef<HTMLDivElement>(null);
 
-  const list = exercisesForDay(day);
-  const current = exerciseById(openId ?? "") ?? list[0];
+  const plan=currentPlan(state);
+  const days=planDays(plan);
+  const day=days.some(d=>d.id===chosenDay)?chosenDay:days[0].id;
+  const list = planExercises(plan,day);
+  const current = list.find(e=>e.id===openId) ?? list[0];
+
+  function activate(id:string|null){
+    selectPlan(id);
+    setDay(id?"dia-1":todayDefaultDay());
+    setOpenId(null);setRest(null);setView("training");
+    window.scrollTo({top:0});
+  }
+  function saveNewPlan(p:Plan){
+    saveTrainingPlan(p);
+    setDay("dia-1");setOpenId(null);setRest(null);setView("training");
+    window.scrollTo({top:0});
+  }
 
   const week = state.week;
   const kgFor = (ex: Exercise): number => state.weights[ex.id] ?? ex.start;
@@ -595,7 +612,7 @@ function Workout({ profile, changeProfile }: { profile: Profile; changeProfile: 
     else setRest(null);
   }
 
-  const dayInfo = PROGRAM.days.find((d) => d.id === day)!;
+  const dayInfo = days.find((d) => d.id === day)!;
 
   // Sin esto se pinta la semana 1 con los pesos iniciales y salta al valor real
   // cuando resuelve IndexedDB.
@@ -610,7 +627,7 @@ function Workout({ profile, changeProfile }: { profile: Profile; changeProfile: 
             Rutina<span class="text-[#5b8cff]">.</span>
           </div>
           <div class="flex items-center gap-2">
-            <div class="flex items-center gap-1 font-mono text-[11px] tracking-[0.08em] text-[#8a90a4]">
+            {view==="training"?<div class="flex items-center gap-1 font-mono text-[11px] tracking-[0.08em] text-[#8a90a4]">
               <button
                 type="button"
                 class="h-9 w-9 rounded border border-[#2e3140] leading-none text-[#9296a8] hover:border-[#5b8cff] hover:text-[#5b8cff]"
@@ -630,7 +647,7 @@ function Workout({ profile, changeProfile }: { profile: Profile; changeProfile: 
               >
                 +
               </button>
-            </div>
+            </div>:null}
             <DataMenu state={state} profile={profile} onReplace={replace} onExported={markExported} />
           </div>
         </div>
@@ -645,8 +662,11 @@ function Workout({ profile, changeProfile }: { profile: Profile; changeProfile: 
           </div>
           <span role="status" class="text-[11px] text-[#9296a8]">{saveStatus === "saving" ? "Guardando…" : saveStatus === "saved" ? "✓ Guardado local" : "Sin guardar"}</span>
         </div>
-        <div class="mx-auto flex max-w-[1240px] px-2.5" role="tablist">
-          {PROGRAM.days.map((d) => (
+        <nav class="mx-auto flex max-w-[1240px] gap-2 px-4 pb-2" aria-label="Navegación principal">
+          {([["plan","Mi plan"],["training","Entrenar"],["machines","Máquinas"]] as const).map(([id,name])=><button key={id} type="button" aria-pressed={view===id} class={"flex-1 rounded-lg px-2 py-2.5 text-sm font-semibold "+(view===id?"bg-[#5b8cff] text-[#08080b]":"bg-[#191d29] text-[#a7acbf]")} onClick={()=>{if(id==="machines"&&plan)setGym(plan.settings.gym);setView(id);setRest(null);window.scrollTo({top:0})}}>{name}</button>)}
+        </nav>
+        {view==="training"?<div class="mx-auto flex max-w-[1240px] px-2.5" role="tablist">
+          {days.map((d) => (
             <button
               key={d.id}
               type="button"
@@ -660,7 +680,7 @@ function Workout({ profile, changeProfile }: { profile: Profile; changeProfile: 
               }
               onClick={() => {
                 setDay(d.id);
-                setOpenId(exercisesForDay(d.id)[0].id);
+                setOpenId(planExercises(plan,d.id)[0]?.id??null);
                 setRest(null);
               }}
             >
@@ -668,14 +688,18 @@ function Workout({ profile, changeProfile }: { profile: Profile; changeProfile: 
               <div class="mt-0.5 text-[10.5px] opacity-75">{d.focus}</div>
             </button>
           ))}
-        </div>
+        </div>:null}
       </header>
 
       {saveStatus === "error" ? <div role="alert" class="mx-auto mt-3 flex max-w-[1208px] flex-wrap items-center justify-between gap-2 rounded-lg border border-[#d9a441] bg-[#d9a441]/10 p-3 text-[#e6e8ef]"><span>Los últimos cambios no se guardaron. Exportá un JSON antes de cerrar.</span><button type="button" onClick={retry} class="rounded-md border px-3 py-2">Reintentar guardado</button></div> : null}
+      <div hidden={view!=="plan"}><PlannerView state={state} save={saveNewPlan} activate={activate} gym={gym} onGym={setGym} onEquipment={()=>{setView("machines");window.scrollTo({top:0})}}/></div>
+      {view==="machines"? <EquipmentView inventory={state.inventory} onChange={updateInventory} gym={gym} onGym={setGym}/> : null}
+      {view==="training"? <>
+      {plan?<div class="mx-auto max-w-[1240px] px-4 pt-3"><p class="text-xs text-[#a7acbf]">{plan.name} · Semana {week}{plan.provisional?" · Equipos por verificar":""}</p></div>:null}
       <section class="mx-auto max-w-[1240px] px-4 pt-4" aria-label="Resumen del entrenamiento">
         <div class="rounded-2xl border border-[#2e3140] bg-[#11131b] p-4 sm:p-5">
           <div class="flex flex-wrap items-center justify-between gap-3">
-            <div><p class="text-[11px] uppercase tracking-widest text-[#9296a8]">{activeName} · {dayInfo.name}</p><h1 class="mt-1 text-[22px] font-semibold">{summary.sets === summary.total ? "¡Entrenamiento completo!" : dayInfo.focus}</h1></div>
+            <div><p class="text-[11px] uppercase tracking-widest text-[#9296a8]">{activeName} · {dayInfo.name}</p><h1 class="mt-1 text-[22px] font-semibold">{summary.total > 0 && summary.sets === summary.total ? "¡Entrenamiento completo!" : dayInfo.focus}</h1></div>
             <div class="font-mono text-[23px] font-semibold text-[#5b8cff]">{summary.sets}<span class="text-[15px] text-[#9296a8]">/{summary.total}</span></div>
           </div>
           <div aria-label="Series completadas" role="progressbar" aria-valuenow={summary.sets} aria-valuemax={summary.total} aria-valuemin={0} class="my-3 h-2 overflow-hidden rounded-full bg-[#2e3140]"><div class="h-full rounded-full bg-[#5b8cff]" style={{ width: (summary.total ? 100 * summary.sets / summary.total : 0) + "%" }} /></div>
@@ -684,11 +708,11 @@ function Workout({ profile, changeProfile }: { profile: Profile; changeProfile: 
             <div><b class="block text-[17px] text-[#e6e8ef]">{summary.reps}</b>Reps</div>
             <div><b class="block text-[17px] text-[#e6e8ef]">{summary.volume.toLocaleString("es-AR")}</b>kg acumulados</div>
           </div>
-          {next ? <button type="button" onClick={() => selectExercise(next.id)} class="mt-4 flex w-full items-center justify-between gap-3 rounded-xl bg-[#5b8cff] px-4 py-3 text-left font-semibold text-[#08080b]"><span><span class="block text-[10px] uppercase tracking-wider opacity-70">Continuar entrenamiento</span>{next.name}</span><span aria-hidden="true">→</span></button> : <p class="mt-3 text-[#3fb98a]">Todas las series registradas. Buen trabajo.</p>}
+          {next ? <button type="button" onClick={() => selectExercise(next.id)} class="mt-4 flex w-full items-center justify-between gap-3 rounded-xl bg-[#5b8cff] px-4 py-3 text-left font-semibold text-[#08080b]"><span><span class="block text-[10px] uppercase tracking-wider opacity-70">Continuar entrenamiento</span>{next.name}</span><span aria-hidden="true">→</span></button> : <p class="mt-3 text-[#3fb98a]">{summary.total>0?"Todas las series registradas. Buen trabajo.":"Este día todavía no tiene ejercicios."}</p>}
         </div>
       </section>
       <div class="mx-auto grid max-w-[1240px] gap-5 p-4 md:grid-cols-[330px_1fr] md:items-start">
-        <div class="min-w-0 md:sticky md:top-[152px]">
+        <div class="min-w-0 md:sticky md:top-[210px]">
           <div class="mb-3 flex flex-wrap gap-3 font-mono text-[10.5px] uppercase tracking-[0.06em] text-[#8a90a4]">
             <span>{dayInfo.name}</span>
             <span>·</span>
@@ -746,7 +770,7 @@ function Workout({ profile, changeProfile }: { profile: Profile; changeProfile: 
           </div>
         </div>
 
-        <div ref={detailRef} class="scroll-mt-44 min-w-0">
+        <div ref={detailRef} class="scroll-mt-56 min-w-0">
         {current ? (
           <Detail
             ex={current}
@@ -756,8 +780,10 @@ function Workout({ profile, changeProfile }: { profile: Profile; changeProfile: 
             history={historyFor(state, current.id).filter((h) => h.week !== week)}
             onLog={onLog}
             onWeight={(kg) => setWeight(current.id, kg)}
+            onRir={(idx,rir)=>setRir(current,idx,rir)}
             nextExercise={next && next.id !== current.id ? next : undefined}
             onNext={selectExercise}
+            machine={plan?getMachine(state.inventory,plan.settings.gym,catalogIdOf(current)):undefined}
           />
         ) : null}
         </div>
@@ -765,12 +791,13 @@ function Workout({ profile, changeProfile }: { profile: Profile; changeProfile: 
 
       <p class="mx-auto max-w-[1240px] px-5 pb-10 text-[12px] leading-relaxed text-[#8a90a4]">
         <b class="font-medium text-[#9296a8]">Progresión doble.</b> Empezás en el extremo bajo del rango. Cuando llegás
-        al extremo alto en todas las series, la próxima sesión subís el peso y volvés al extremo bajo.{" "}
+        al extremo alto en todas las series y todavía mantenés 2–3 repeticiones en reserva con buena técnica, podés subir gradualmente el peso.{" "}
         <b class="font-medium text-[#9296a8]">Calentá 5–8 min</b> antes de cada sesión y hacé 2 series de aproximación
         con poco peso en el primer ejercicio pesado del día.
       </p>
 
       {rest ? <RestTimer key={rest.nonce} seconds={rest.seconds} deadline={rest.deadline} onDone={() => setRest(null)} /> : null}
+      </>:null}
     </main>
   );
 }
@@ -783,15 +810,18 @@ function Detail(props: {
   history: { week: number; entry: SetEntry }[];
   onLog: (ex: Exercise, index: number, reps: number) => void;
   onWeight: (kg: number) => void;
+  onRir: (idx:number,rir:number|null)=>void;
   nextExercise?: Exercise;
   onNext: (id: string) => void;
+  machine?: import("./planner.ts").Machine;
 }) {
   const { ex, kg, entry, previous } = props;
   const reps = entry.reps;
   // Comparar contra la semana pasada solo tiene sentido si el peso era el mismo:
   // 12 reps con 30 kg no dicen nada sobre si ya podés subir desde 40.
   const sameLoad = previous && previous.kg.every((v, i) => (previous.reps[i] > 0 ? v === kg : true));
-  const prog = progressionFor(ex, kg, sameLoad ? previous.reps : undefined);
+  const priorEffort=previous?.rir?.filter((r):r is number=>typeof r==="number")??[];
+  const prog = progressionFor(ex, kg, sameLoad && !priorEffort.some(r=>r<2) ? previous.reps : undefined);
   const options: number[] = [];
   for (let r = Math.max(1, ex.repMin - 2); r <= ex.repMax + 2; r++) options.push(r);
   const nextSet = reps.filter((v) => v > 0).length + 1;
@@ -835,9 +865,7 @@ function Detail(props: {
             >
               −
             </button>
-            <span class="w-16 border-x border-[#2e3140] bg-[#16171d] py-2 text-center font-mono text-[15px] font-semibold">
-              {kg}
-            </span>
+            <input aria-label="Peso en kg" class="w-16 border-x border-[#2e3140] bg-[#16171d] py-2 text-center font-mono text-[15px] font-semibold" type="number" min={0} max={1000} step={0.5} value={kg} onChange={e=>props.onWeight(Number(e.currentTarget.value))}/>
             <button
               type="button"
               class="h-11 w-11 text-[#9296a8] hover:bg-[#1d1f27] hover:text-[#5b8cff]"
@@ -849,7 +877,7 @@ function Detail(props: {
           </div>
           <span class="font-mono text-[11px] text-[#8a90a4]">KG</span>
           <span class={"text-[12px] leading-snug " + (prog.canGoUp ? "text-[#3fb98a]" : "text-[#9296a8]")}>
-            {prog.text}
+            {ex.catalogId&&kg===0?"Elegí tu carga inicial con buena técnica.":prog.text+" (si te quedan 2–3 reps en reserva)"}
           </span>
         </div>
 
@@ -868,6 +896,11 @@ function Detail(props: {
               {value > 0 ? (
                 <span class="font-mono text-[12.5px]">
                   {value} reps <span class="text-[#8a90a4]">× {entry.kg[i]} kg</span>
+                  <label class="mt-1 flex items-center gap-1 text-[10px] text-[#a7acbf]">RIR
+                    <select aria-label={"Repeticiones en reserva serie "+(i+1)} class="rounded border border-[#373c4a] bg-[#161922] p-1 text-[11px]" value={entry.rir?.[i]??""} onChange={e=>props.onRir(i,e.currentTarget.value===""?null:Number(e.currentTarget.value))}>
+                      <option value="">–</option>{[0,1,2,3,4,5].map(n=><option key={n} value={n}>{n===5?"5+":n}</option>)}
+                    </select><span class="hidden sm:inline">reps en reserva</span>
+                  </label>
                 </span>
               ) : (
                 <span class="flex flex-wrap gap-1">
@@ -905,8 +938,8 @@ function Detail(props: {
       </div> : null}
       <details class="border-b border-[#23252f]">
         <summary class="cursor-pointer px-5 py-4 font-medium text-[#9296a8]">Ver técnica y máquina</summary>
-        <MovementStage ex={ex} />
-        <RealPhotos ex={ex} />
+        {props.machine?.photo?<figure class="m-4"><img src={props.machine.photo} alt="Tu máquina del gimnasio" class="max-h-80 w-full rounded-xl object-contain"/><figcaption class="mt-2 text-xs text-[#a7acbf]">Foto de tu gimnasio{props.machine.model?" · "+props.machine.model:""}</figcaption></figure>:null}
+        {ex.hasReference!==false?<><MovementStage ex={ex} /><RealPhotos ex={ex} /></>:<p class="px-5 py-3 text-sm text-[#a7acbf]">Agregá la foto de este equipo desde Máquinas. No usamos el dibujo de otro modelo.</p>}
       </details>
       <History rows={props.history} />
 
@@ -1054,7 +1087,7 @@ function DataMenu(props: { state: State; profile: Profile; onReplace: (next: Sta
 
 /**
  * El esquema dice cómo se mueve el cuerpo; la foto dice cómo es la máquina.
- * Vienen de free-exercise-db (dominio público) y no son las máquinas de este
+ * Son referencias existentes del proyecto; no son las máquinas de este
  * gimnasio, así que van cerradas por defecto y solo se descargan si las abrís.
  * El service worker las guarda al vuelo, así que una vez vistas quedan offline.
  */
@@ -1082,7 +1115,7 @@ function RealPhotos(props: { ex: Exercise }) {
             {[0, 1].map((n) => (
               <figure key={n} class="m-0">
                 <img
-                  src={import.meta.env.BASE_URL + "ref/" + ex.id + "-" + n + ".webp"}
+                  src={import.meta.env.BASE_URL + "ref/" + catalogIdOf(ex) + "-" + n + ".webp"}
                   alt={ex.name + ", " + ex.labels[n].toLowerCase()}
                   width={640}
                   height={640}

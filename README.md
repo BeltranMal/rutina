@@ -1,8 +1,9 @@
 # Rutina
 
-App de entrenamiento para un programa propio de 3 días. Registra series, lleva el
-peso de cada ejercicio, sugiere cuándo subirlo y dibuja el movimiento de cada
-máquina.
+Planificador de entrenamiento para rutinas de máquinas. Genera una propuesta
+editable a partir de objetivo, experiencia, días, minutos y equipamiento de la
+sede. Permite construir planes manualmente, registrar series, peso y RIR, y
+conservar las versiones anteriores y sus historiales.
 
 **https://beltranmal.github.io/rutina/**
 
@@ -10,6 +11,27 @@ Sin cuenta, sin servidor y sin red: todo se guarda en el navegador y la app abre
 offline una vez que la visitaste.
 
 ## Cómo funciona
+
+- **Mi plan:** propuesta inicial de hipertrofia de tres días, editable o desde
+  cero. Cambiar objetivo, experiencia, duración o equipamiento genera una
+  propuesta nueva, no modifica registros existentes. La generación es local
+  y determinista, sin LLM ni API paga. No fija cargas iniciales.
+- **Máquinas:** catálogo con 24 ejercicios, por sede y marcado manual de
+  disponibilidad. Las páginas públicas de SportClub Cabildo, Smart Fit La
+  Imprenta y Megatlon La Imprenta son fuentes de referencia, no inventarios
+  completos. Las fotos locales y modelo ingresados por el usuario se guardan
+  en su dispositivo; no se detectan automáticamente ni se suben al servidor.
+  En modo estricto solo entran máquinas confirmadas.
+- **Criterio:** [ACSM 2026](https://pubmed.ncbi.nlm.nih.gov/41843416/) recomienda
+  trabajar los grupos musculares principales al menos dos veces por semana y
+  progresar gradualmente. La propuesta empieza con 2 series si la persona está
+  retomando, 3 si ya entrena; estima duración y volumen, no prescribe 1RM.
+  Referentes de diseño: [Kaizer](https://kaizer.app/funcionalidades/creacion-de-rutinas),
+  [Fitbod](https://help.fitbod.me/hc/en-us/articles/360004429814-How-Fitbod-Creates-Your-Workout)
+  y [Hevy](https://www.hevyapp.com/features/exercise-library/).
+- **Historial:** cada plan guardado tiene IDs propios por día/ejercicio. Editar
+  crea una versión nueva; el plan preexistente sigue disponible. La copia JSON
+  v3 conserva planes, historial e inventario; admite importaciones v1 y v2.
 
 - **Progresión doble.** Empezás en el extremo bajo del rango de reps. Cuando
   llegás al extremo alto en todas las series, la próxima sesión subís el peso y
@@ -51,6 +73,9 @@ Prueba móvil opcional (Playwright Python + Chromium), contra un build local
 servido bajo `/rutina/`: `RUTINA_URL=http://127.0.0.1:4178/rutina/ python scripts/smoke_mobile.py`.
 Usa datos ficticios y valida perfiles, importación, persistencia, descanso y offline.
 
+`RUTINA_URL=http://127.0.0.1:4178/rutina/ python scripts/smoke_planner.py`
+prueba la creación automática, configuración de máquinas, foto local, RIR, edición y conservación del historial.
+
 Push a `main` construye y publica en GitHub Pages (`.github/workflows/deploy.yml`).
 
 ## Estructura
@@ -58,12 +83,13 @@ Push a `main` construye y publica en GitHub Pages (`.github/workflows/deploy.yml
 | Archivo | Qué es |
 | --- | --- |
 | `src/program.ts` | Datos puros: los 3 días, los 18 ejercicios, la geometría de cada máquina y las dos poses de cada movimiento. Sin DOM ni imports. |
-| `src/app.tsx` | Toda la UI, incluido el renderer SVG (`Figure`, `Gear`, `MovementStage`). |
+| `src/app.tsx` | Registro de entrenamiento y renderer SVG (`Figure`, `Gear`, `MovementStage`). |
+| `src/planner.ts` y `src/planner-view.tsx` | Generador, editor versionado y catálogo por sede. |
 | `src/state.ts` | Lógica pura del estado: saneado de lo que entra, migraciones y export/import. Sin DOM ni Preact, por eso se puede testear con Node pelado. |
 | `src/store.ts` | El mismo estado, guardado en IndexedDB. |
 | `test/` | Los tests. Protegen la geometría de las poses y el saneado del estado. |
 | `public/sw.js` | Service worker, sin dependencias. |
-| `public/ref/` | Dos fotos por ejercicio, de dominio público. Se bajan solo si abrís el panel. Se regeneran con `node scripts/fetch-ref-photos.mjs`. |
+| `public/ref/` | Fotos de referencia preexistentes, no corresponden a una sede. La licencia de las imágenes upstream debe verificarse individualmente; no se añaden fotos de terceros a esta versión. |
 
 El renderer tiene un vocabulario chico de primitivas de máquina —`frame`, `pad`,
 `pulley`, `cableRun`, `stack`, `grip`, `bar`, `rollerPad`, `sled`, `dumbbell`,

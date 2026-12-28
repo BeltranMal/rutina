@@ -13,7 +13,7 @@ with sync_playwright() as pw:
     page.on("pageerror",lambda e:errors.append(str(e)))
     page.goto(URL)
     page.get_by_role("button",name="Mi perfil").wait_for(timeout=8000)
-    page.get_by_role("tab").first.click()
+    page.get_by_role("button",name="Entrenar",exact=True).first.click(); page.get_by_role("tab").first.click()
     page.get_by_role("button",name="Continuar entrenamiento",exact=False).click()
     page.get_by_role("button",name="8",exact=True).first.click()
     page.get_by_text("✓ Guardado local",exact=True).wait_for()
@@ -23,7 +23,7 @@ with sync_playwright() as pw:
         page.screenshot(path=os.environ["RUTINA_SCREENSHOT"])
     page.get_by_role("button",name="Pareja",exact=True).click()
     page.get_by_text("✓ Guardado local",exact=True).wait_for()
-    page.get_by_role("tab").first.click()
+    page.get_by_role("button",name="Entrenar",exact=True).first.click(); page.get_by_role("tab").first.click()
     assert page.get_by_role("progressbar").get_attribute("aria-valuenow")=="0"
     page.get_by_role("button",name="Continuar entrenamiento",exact=False).click()
     page.get_by_role("button",name="10",exact=True).first.click()
@@ -31,12 +31,12 @@ with sync_playwright() as pw:
     assert page.get_by_role("progressbar").get_attribute("aria-valuenow")=="1"
     page.get_by_role("button",name="Mi perfil").click()
     page.get_by_text("✓ Guardado local",exact=True).wait_for()
-    page.get_by_role("tab").first.click()
+    page.get_by_role("button",name="Entrenar",exact=True).first.click(); page.get_by_role("tab").first.click()
     assert page.get_by_text("8 reps",exact=False).first.is_visible()
     assert page.get_by_role("progressbar").get_attribute("aria-valuenow")=="1"
     page.reload()
     page.get_by_role("button",name="Mi perfil").wait_for(timeout=8000)
-    page.get_by_role("tab").first.click()
+    page.get_by_role("button",name="Entrenar",exact=True).first.click(); page.get_by_role("tab").first.click()
     assert page.get_by_role("progressbar").get_attribute("aria-valuenow")=="1"
     page.get_by_role("button",name="DATOS").click()
     page.locator("input[type=file]").set_input_files({"name":"bad.json","mimeType":"application/json","buffer":b'{"hello":1}'})
@@ -48,7 +48,7 @@ with sync_playwright() as pw:
     c.set_offline(True)
     page.reload()
     page.get_by_role("button",name="Mi perfil").wait_for(timeout=8000)
-    page.get_by_role("tab").first.click()
+    page.get_by_role("button",name="Entrenar",exact=True).first.click(); page.get_by_role("tab").first.click()
     assert page.get_by_role("progressbar").get_attribute("aria-valuenow")=="1"
     assert not errors,errors
     print("PASS: mobile series, rest, separate profiles, reload, invalid import, offline reload, no page errors")
@@ -66,7 +66,7 @@ with sync_playwright() as pw:
     page.reload()
     page.get_by_role("button", name="Mi perfil").wait_for()
     c.set_offline(False)
-    page.get_by_role("tab").first.click()
+    page.get_by_role("button",name="Entrenar",exact=True).first.click(); page.get_by_role("tab").first.click()
     page.get_by_role("button", name="Continuar entrenamiento", exact=False).click()
     page.clock.install()
     page.get_by_role("button", name="8", exact=True).first.click()
@@ -86,7 +86,7 @@ with sync_playwright() as pw:
       };""")
     page.goto(URL)
     page.get_by_role("button", name="Mi perfil").wait_for()
-    page.get_by_role("tab").first.click()
+    page.get_by_role("button",name="Entrenar",exact=True).first.click(); page.get_by_role("tab").first.click()
     page.evaluate("window.failWrite = true")
     page.get_by_role("button", name="8", exact=True).first.click()
     page.get_by_role("alert").wait_for()
@@ -96,7 +96,7 @@ with sync_playwright() as pw:
     page.get_by_text("✓ Guardado local", exact=True).wait_for()
     page.reload()
     page.get_by_role("button", name="Mi perfil").wait_for()
-    page.get_by_role("tab").first.click()
+    page.get_by_role("button",name="Entrenar",exact=True).first.click(); page.get_by_role("tab").first.click()
     assert page.get_by_role("progressbar").get_attribute("aria-valuenow") == "1"
     print("PASS: failed write shown, retry persists data across reload")
     c.close()

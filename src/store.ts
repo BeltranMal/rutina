@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
-import { exerciseById, slotKey, type Exercise } from "./program.ts";
+import { slotKey, type Exercise } from "./program.ts";
+import { type Plan, type Inventory } from "./planner.ts";
 import {
   EMPTY,
   clampKg,
@@ -8,6 +9,9 @@ import {
   emptyEntry,
   hasWork,
   sanitize,
+  stateExercise,
+  activatePlan,
+  savePlan,
   type State
 } from "./state.ts";
 
@@ -48,9 +52,13 @@ export type Store = {
   retry: () => void;
   logSet: (ex: Exercise, setIndex: number, reps: number, kg: number) => void;
   setWeight: (exerciseId: string, kg: number) => void;
+  setRir: (ex: Exercise, index:number, rir:number|null) => void;
   setWeek: (week: number) => void;
   markExported: () => void;
   replace: (next: State) => void;
+  saveTrainingPlan: (plan: Plan) => void;
+  selectPlan: (id: string|null) => void;
+  updateInventory: (inventory: Inventory) => void;
 };
 
 export function useStore(profile: Profile): Store {
@@ -124,12 +132,14 @@ export function useStore(profile: Profile): Store {
         const current = prev.log[slot] ?? emptyEntry(ex, prev.weights[ex.id] ?? ex.start);
         const entry = {
           reps: clampReps(current.reps, ex.sets),
-          kg: [...current.kg]
+          kg: [...current.kg],
+          ...(current.rir?{rir:[...current.rir]}:{})
         };
         entry.reps[setIndex] = Math.max(0, Math.min(300, Math.floor(reps)));
         // La serie se queda con el peso que tenía puesto en el momento; si se
         // deshace vuelve a seguir al peso propuesto del ejercicio.
         entry.kg[setIndex] = clampKg(kg, ex.start);
+        if(entry.rir)entry.rir[setIndex]=null;
         const log = { ...prev.log };
         if (hasWork(entry)) log[slot] = entry;
         else delete log[slot];
@@ -139,11 +149,20 @@ export function useStore(profile: Profile): Store {
     [update]
   );
 
+  const setRir = useCallback((ex:Exercise,index:number,rir:number|null)=>update(prev=>{
+    const key=slotKey(prev.week,ex.id),entry=prev.log[key];
+    if(!entry||!entry.reps[index])return prev;
+    const values=entry.rir?[...entry.rir]:entry.reps.map(()=>null);
+    values[index]=rir===null?null:Math.max(0,Math.min(5,Math.round(rir)));
+    return {...prev,log:{...prev.log,[key]:{...entry,rir:values}}};
+  }),[update]);
+
   const setWeight = useCallback(
     (exerciseId: string, kg: number) => {
-      const ex = exerciseById(exerciseId);
-      if (!ex) return;
-      update((prev) => ({ ...prev, weights: { ...prev.weights, [ex.id]: clampKg(kg, ex.start) } }));
+      update((prev) => {
+        const ex=stateExercise(prev,exerciseId);
+        return ex ? { ...prev, weights: { ...prev.weights, [ex.id]: clampKg(kg, ex.start) } } : prev;
+      });
     },
     [update]
   );
@@ -157,5 +176,8 @@ export function useStore(profile: Profile): Store {
 
   const replace = useCallback((next: State) => update(() => next), [update]);
 
-  return { state, ready, loaded: readOk.current, saveStatus, retry, logSet, setWeight, setWeek, markExported, replace };
+  const saveTrainingPlan = useCallback((plan: Plan)=>update(prev=>savePlan(prev,plan)),[update]);
+  const selectPlan = useCallback((id: string|null)=>update(prev=>activatePlan(prev,id)),[update]);
+  const updateInventory = useCallback((inventory: Inventory)=>update(prev=>({...prev,inventory:{...prev.inventory,...inventory}})),[update]);
+  return { saveTrainingPlan, selectPlan, updateInventory, setRir, state, ready, loaded: readOk.current, saveStatus, retry, logSet, setWeight, setWeek, markExported, replace };
 }
