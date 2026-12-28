@@ -1,6 +1,7 @@
 // Lógica pura del estado: sin DOM, sin IndexedDB, sin Preact. Todo lo que entra
 // a la app —lo que estaba guardado, lo que se importa de un JSON— pasa por acá.
-import { PROGRAM, exerciseById, type Exercise } from "./program.ts";
+import { PROGRAM, exerciseById, slotKey, type Exercise } from "./program.ts";
+import { allPlanExercises, normalizeInventory, normalizePlan, planExercises, type Inventory, type Plan } from "./planner.ts";
 
 /**
  * Una serie guarda sus propias reps *y su propio peso*. Guardar un solo kg por
@@ -8,7 +9,7 @@ import { PROGRAM, exerciseById, type Exercise } from "./program.ts";
  * las series ya registradas, y que la comparación con la semana anterior fuera
  * contra un peso que ya no era el de entonces.
  */
-export type SetEntry = { reps: number[]; kg: number[] };
+export type SetEntry = { reps: number[]; kg: number[]; rir?: (number|null)[] };
 
 export type State = {
   week: number;
@@ -17,9 +18,13 @@ export type State = {
   weights: Record<string, number>;
   /** ISO del último export, para poder avisar cuando hace mucho que no hay copia. */
   lastExport: string | null;
+  plans: Record<string, Plan>;
+  activePlan: string | null;
+  planWeeks: Record<string, number>;
+  inventory: Inventory;
 };
 
-export const EMPTY: State = { week: 1, log: {}, weights: {}, lastExport: null };
+export const EMPTY: State = { week: 1, log: {}, weights: {}, lastExport: null, plans: {}, activePlan: null, planWeeks: {}, inventory: {} };
 
 export function clampWeek(v: unknown): number {
   const n = Math.floor(Number(v));
@@ -56,29 +61,43 @@ export function hasWork(entry: SetEntry): boolean {
  * se puede reconstruir.
  */
 function toEntry(raw: unknown, ex: Exercise, fallbackKg: number): SetEntry {
-  const src = Array.isArray(raw) ? { reps: raw, kg: undefined } : ((raw ?? {}) as Partial<SetEntry>);
+  const src: Partial<SetEntry> = Array.isArray(raw) ? { reps: raw, kg: undefined } : ((raw ?? {}) as Partial<SetEntry>);
   const reps = clampReps(src.reps, ex.sets);
   const kg = new Array(ex.sets).fill(0).map((_, i) => {
-    const v = Array.isArray(src.kg) ? Number(src.kg[i]) : NaN;
-    return Number.isFinite(v) && v > 0 ? clampKg(v, fallbackKg) : fallbackKg;
+    const value = Array.isArray(src.kg) ? src.kg[i] : undefined;
+    const v = typeof value === "number" ? value : NaN;
+    return Number.isFinite(v) && v >= 0 ? clampKg(v, fallbackKg) : fallbackKg;
   });
-  return { reps, kg };
+  const rir=Array.isArray(src.rir)?reps.map((r,i)=>r>0&&typeof src.rir?.[i]==="number"&&Number.isFinite(src.rir[i])?Math.max(0,Math.min(5,Math.round(src.rir[i]!))):null):undefined;
+  return { reps, kg, ...(rir?{rir}:{}) };
 }
 
 export function sanitize(raw: unknown): State {
   const src = (raw && typeof raw === "object" ? raw : {}) as Partial<State>;
 
+  const plans: Record<string, Plan> = {};
+  for (const value of Object.values(src.plans ?? {})) {
+    const p=normalizePlan(value);
+    if (p && !Object.hasOwn(plans,p.id)) Object.defineProperty(plans,p.id,{value:p,enumerable:true,writable:true,configurable:true});
+  }
+  const activePlan = typeof src.activePlan === "string" && Object.hasOwn(plans,src.activePlan) ? src.activePlan : null;
+  const planWeeks: Record<string,number> = {};
+  for (const id of Object.keys(plans)) planWeeks[id]=clampWeek(src.planWeeks?.[id]);
+  if(src.planWeeks?.legacy!==undefined)planWeeks.legacy=clampWeek(src.planWeeks.legacy);
+  const inventory=normalizeInventory(src.inventory);
+  const lookup = new Map([...PROGRAM.exercises,...Object.values(plans).flatMap(allPlanExercises)].map(ex=>[ex.id,ex]));
+
   const weights: Record<string, number> = {};
-  for (const ex of PROGRAM.exercises) weights[ex.id] = ex.start;
+  for (const ex of lookup.values()) weights[ex.id] = ex.start;
   for (const [id, kg] of Object.entries(src.weights ?? {})) {
-    const ex = exerciseById(id);
+    const ex = lookup.get(id);
     if (ex) weights[ex.id] = clampKg(kg, ex.start);
   }
 
   const log: Record<string, SetEntry> = {};
   for (const [slot, value] of Object.entries(src.log ?? {})) {
     const [prefix, exerciseId] = String(slot).split(":");
-    const ex = exerciseById(exerciseId ?? "");
+    const ex = lookup.get(exerciseId ?? "");
     // La clave la arma slotKey: "w" + semana + ":" + ejercicio.
     if (!ex || !/^w\d+$/.test(prefix ?? "")) continue;
     const entry = toEntry(value, ex, weights[ex.id] ?? ex.start);
@@ -89,14 +108,14 @@ export function sanitize(raw: unknown): State {
     ? src.lastExport
     : null;
 
-  return { week: clampWeek(src.week), log, weights, lastExport };
+  return { week: clampWeek(src.week), log, weights, lastExport, plans, activePlan, planWeeks, inventory };
 }
 
 /* ------------------------------------------------------------------ */
 /* Export / import                                                     */
 /* ------------------------------------------------------------------ */
 
-export type Backup = { app: "rutina"; version: 2; exportedAt: string; state: State };
+export type Backup = { app: "rutina"; version: 3; exportedAt: string; state: State };
 
 /**
  * El estado que va adentro del archivo queda sellado con la misma fecha del
@@ -105,13 +124,25 @@ export type Backup = { app: "rutina"; version: 2; exportedAt: string; state: Sta
  * aparecer enseguida.
  */
 export function toBackup(state: State, at: string): Backup {
-  return { app: "rutina", version: 2, exportedAt: at, state: { ...state, lastExport: at } };
+  return { app: "rutina", version: 3, exportedAt: at, state: { ...state, lastExport: at } };
 }
 
 export function fromBackup(text: string): State {
   const parsed = JSON.parse(text) as Partial<Backup> & Partial<State>;
-  // Acepta tanto el sobre { app, version, state } como un State pelado.
-  const state = sanitize(parsed.state ?? parsed);
+  // No confundir un JSON cualquiera con un backup vacío válido.
+  const record = (v: unknown): v is Record<string, unknown> =>
+    v !== null && typeof v === "object" && !Array.isArray(v);
+  if (!record(parsed)) throw new Error("Formato inválido");
+  if ("app" in parsed || "state" in parsed) {
+    if (parsed.app !== "rutina" || ![1, 2, 3].includes(Number(parsed.version)) || !record(parsed.state)) {
+      throw new Error("Backup no compatible");
+    }
+  }
+  const raw = parsed.state ?? parsed;
+  if (!record(raw) || !record(raw.log) || !record(raw.weights) || typeof raw.week !== "number") {
+    throw new Error("Faltan datos del historial");
+  }
+  const state = sanitize(raw);
   // Los export de la versión 1 no guardaban lastExport adentro del estado, pero
   // sí la fecha en el sobre: sirve igual y evita avisar de una copia que existe.
   if (state.lastExport === null && typeof parsed.exportedAt === "string" && !Number.isNaN(Date.parse(parsed.exportedAt))) {
@@ -135,4 +166,44 @@ export function historyFor(state: State, exerciseId: string): { week: number; en
     out.push({ week: Number(prefix.slice(1)), entry });
   }
   return out.sort((a, b) => b.week - a.week);
+}
+
+/** Resumen de la sesión real, incluyendo solo las series registradas. */
+export function sessionSummary(state: State, day: string) {
+  const list = planExercises(currentPlan(state),day);
+  let sets = 0, reps = 0, volume = 0, finished = 0;
+  for (const ex of list) {
+    const entry = state.log[slotKey(state.week, ex.id)];
+    if (!entry) continue;
+    const count = entry.reps.filter((r) => r > 0).length;
+    sets += count;
+    if (count === ex.sets) finished++;
+    entry.reps.forEach((r, i) => {
+      if (r > 0) { reps += r; volume += r * entry.kg[i]; }
+    });
+  }
+  return { sets, reps, volume, finished, exercises: list.length, total: list.reduce((sum, ex) => sum + ex.sets, 0) };
+}
+
+/** Un intervalo puede ser suspendido por iOS: medir contra la hora real. */
+export function secondsRemaining(deadline: number, now: number): number {
+  return Math.max(0, Math.ceil((deadline - now) / 1000));
+}
+
+export function currentPlan(state: State): Plan | null {
+  return state.activePlan && Object.hasOwn(state.plans,state.activePlan) ? state.plans[state.activePlan] : null;
+}
+export function stateExercise(state: State, id: string): Exercise | undefined {
+  return exerciseById(id) ?? Object.values(state.plans).flatMap(allPlanExercises).find(e=>e.id===id);
+}
+export function activatePlan(state: State, id: string|null): State {
+  if(id!==null&&!Object.hasOwn(state.plans,id))return state;
+  if(state.activePlan===id)return state;
+  const weeks={...state.planWeeks,[state.activePlan??"legacy"]:state.week};
+  return {...state,activePlan:id,week:weeks[id??"legacy"]??1,planWeeks:weeks};
+}
+export function savePlan(state: State, plan: Plan): State {
+  const normalized=normalizePlan(plan);
+  if(!normalized || normalized.days.some(d=>!d.rows.length) || Object.hasOwn(state.plans,normalized.id))return state;
+  return activatePlan({...state,plans:{...state.plans,[normalized.id]:normalized}},normalized.id);
 }

@@ -20,6 +20,8 @@ export type Equip = {
 };
 
 export type Exercise = {
+  catalogId?: string;
+  hasReference?: boolean;
   id: string;
   day: string;
   name: string;

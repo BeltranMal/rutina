@@ -1,18 +1,37 @@
-// Service worker sin dependencias. Vite le pone hash a JS y CSS, así que no
-// hace falta un precache manifest: alcanza con cachear lo que se pide.
-const CACHE = "rutina-v1";
+// Cachear el HTML y sus assets versionados juntos para que la primera visita
+// ya funcione offline. No borrar cachés de las otras apps de GitHub Pages.
+const CACHE = "rutina-v5";
 const ROOT = new URL(self.registration.scope).pathname;
-const SHELL = [ROOT, ROOT + "manifest.webmanifest", ROOT + "favicon.svg"];
+const SHELL = [ROOT + "manifest.webmanifest", ROOT + "favicon.svg", ROOT + "icon-180.png", ...['ref/crunch-maquina-0.webp', 'ref/crunch-maquina-1.webp', 'ref/curl-predicador-0.webp', 'ref/curl-predicador-1.webp', 'ref/face-pull-0.webp', 'ref/face-pull-1.webp', 'ref/femoral-sentado-0.webp', 'ref/femoral-sentado-1.webp', 'ref/gemelos-0.webp', 'ref/gemelos-1.webp', 'ref/hack-squat-0.webp', 'ref/hack-squat-1.webp', 'ref/isquios-0.webp', 'ref/isquios-1.webp', 'ref/jalon-0.webp', 'ref/jalon-1.webp', 'ref/laterales-maquina-0.webp', 'ref/laterales-maquina-1.webp', 'ref/martillo-polea-0.webp', 'ref/martillo-polea-1.webp', 'ref/pec-deck-0.webp', 'ref/pec-deck-1.webp', 'ref/prensa-0.webp', 'ref/prensa-1.webp', 'ref/press-hombro-maquina-0.webp', 'ref/press-hombro-maquina-1.webp', 'ref/press-pecho-maquina-0.webp', 'ref/press-pecho-maquina-1.webp', 'ref/pullover-0.webp', 'ref/pullover-1.webp', 'ref/remo-maquina-0.webp', 'ref/remo-maquina-1.webp', 'ref/remo-polea-0.webp', 'ref/remo-polea-1.webp', 'ref/triceps-polea-0.webp', 'ref/triceps-polea-1.webp'].map(path => ROOT + path)];
+
+async function cachePage(cache, response) {
+  if (!response.ok) throw new Error("HTML no disponible");
+  const html = await response.clone().text();
+  // Vite emite scripts y hojas de estilo con nombre hasheado en assets/.
+  const assets = [...html.matchAll(/(?:src|href)=["']([^"']+)["']/g)]
+    .map((match) => new URL(match[1], self.registration.scope))
+    .filter((url) => url.origin === self.location.origin && url.pathname.startsWith(ROOT + "assets/"))
+    .map((url) => url.href);
+  if (!assets.some((url) => url.endsWith(".js"))) throw new Error("HTML sin aplicación");
+  const missing = (await Promise.all(assets.map(async (url) => (await cache.match(url)) ? null : url))).filter(Boolean);
+  if (missing.length) await cache.addAll(missing);
+  await cache.put(ROOT, response.clone());
+  return response;
+}
 
 self.addEventListener("install", (event) => {
-  event.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
+  event.waitUntil((async () => {
+    const cache = await caches.open(CACHE);
+    await cache.addAll(SHELL);
+    await cachePage(cache, await fetch(ROOT, { cache: "reload" }));
+    await self.skipWaiting();
+  })());
 });
 
 self.addEventListener("activate", (event) => {
   event.waitUntil(
-    caches
-      .keys()
-      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k))))
+    caches.keys()
+      .then((keys) => Promise.all(keys.filter((k) => /^rutina-v\d+$/.test(k) && k !== CACHE).map((k) => caches.delete(k))))
       .then(() => self.clients.claim())
   );
 });
@@ -20,37 +39,24 @@ self.addEventListener("activate", (event) => {
 self.addEventListener("fetch", (event) => {
   const req = event.request;
   if (req.method !== "GET") return;
-
   const url = new URL(req.url);
   if (url.origin !== self.location.origin || !url.pathname.startsWith(ROOT)) return;
 
-  // El HTML se pide primero a la red para que un deploy nuevo se vea al toque;
-  // sin red se sirve la última copia buena.
   if (req.mode === "navigate") {
-    event.respondWith(
-      fetch(req)
-        .then((res) => {
-          const copy = res.clone();
-          void caches.open(CACHE).then((c) => c.put(ROOT, copy));
-          return res;
-        })
-        .catch(() => caches.match(ROOT).then((hit) => hit ?? Response.error()))
-    );
+    event.respondWith((async () => {
+      const cache = await caches.open(CACHE);
+      try { return await cachePage(cache, await fetch(req)); }
+      catch { return (await cache.match(ROOT)) ?? Response.error(); }
+    })());
     return;
   }
 
-  // El resto tiene hash en el nombre: si está cacheado, es el archivo correcto.
-  event.respondWith(
-    caches.match(req).then(
-      (hit) =>
-        hit ??
-        fetch(req).then((res) => {
-          if (res.ok) {
-            const copy = res.clone();
-            void caches.open(CACHE).then((c) => c.put(req, copy));
-          }
-          return res;
-        })
-    )
-  );
+  event.respondWith((async () => {
+    const cache = await caches.open(CACHE);
+    const hit = await cache.match(req);
+    if (hit) return hit;
+    const res = await fetch(req);
+    if (res.ok) await cache.put(req, res.clone()).catch(() => {});
+    return res;
+  })());
 });

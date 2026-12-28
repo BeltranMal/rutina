@@ -2,31 +2,33 @@ import type { JSX } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import {
   MUSCLE,
-  PROGRAM,
   easeInOut,
-  exerciseById,
-  exercisesForDay,
   formatRest,
   poseAt,
-  progressionFor,
   slotKey,
   type Equip,
   type Exercise,
   type Joint,
   type Pose
 } from "./program.ts";
-import { useStore } from "./store.ts";
+import { coach } from "./progression.ts";
+import { useStore, type Profile } from "./store.ts";
+import { PlannerView, EquipmentView } from "./planner-view.tsx";
+import { DEFAULT_SETTINGS, catalogIdOf, generatePlan, getMachine, planDays, planExercises, type GymId, type Plan } from "./planner.ts";
 import {
   daysSinceExport,
   emptyEntry,
   fromBackup,
   historyFor,
   toBackup,
+  secondsRemaining,
+  sessionSummary,
+  currentPlan,
   type SetEntry,
   type State
 } from "./state.ts";
 
-const ACCENT = "#5b8cff";
+const ACCENT = "#c6f36d";
 const BONE = "#d6d9e2";
 const STEEL = "#565b6d";
 
@@ -381,7 +383,7 @@ function MovementStage(props: { ex: Exercise }) {
     "rounded-md border px-2.5 py-1 font-mono text-[10px] uppercase tracking-[0.12em] " +
     (!playing && Math.abs(t - value) < 0.01
       ? "border-[#5b8cff] text-[#5b8cff]"
-      : "border-[#2e3140] text-[#5f6377] hover:text-[#9296a8]");
+      : "border-[#2e3140] text-[#8a90a4] hover:text-[#9296a8]");
 
   return (
     <div class="border-b border-[#23252f] bg-gradient-to-b from-[#0a0b0f] to-[#101219] pt-2">
@@ -414,7 +416,7 @@ function MovementStage(props: { ex: Exercise }) {
         <button type="button" class={phaseBtn(1)} onClick={() => { setPlaying(false); setT(1); }}>
           {ex.labels[1]}
         </button>
-        <span class="ml-auto font-mono text-[10px] uppercase tracking-[0.08em] text-[#5f6377]">
+        <span class="ml-auto font-mono text-[10px] uppercase tracking-[0.08em] text-[#8a90a4]">
           {playing ? phase : ""}
         </span>
       </div>
@@ -428,45 +430,74 @@ function MovementStage(props: { ex: Exercise }) {
 
 type Wake = { release: () => Promise<void> };
 
-function RestTimer(props: { seconds: number; onDone: () => void }) {
-  const [left, setLeft] = useState(props.seconds);
+function RestTimer(props: { seconds: number; deadline: number; onDone: () => void }) {
+  const [left, setLeft] = useState(() => secondsRemaining(props.deadline, Date.now()));
+  const [sound, setSound] = useState(false);
+  const audio = useRef<AudioContext | null>(null);
+  const notified = useRef(false);
 
-  // Con el teléfono en el bolsillo un contador que solo se ve no sirve de nada.
-  useEffect(() => {
-    setLeft(props.seconds);
-    const id = setInterval(() => {
-      setLeft((v) => {
-        if (v <= 1) {
-          clearInterval(id);
-          navigator.vibrate?.([140, 70, 140]);
-          props.onDone();
-          return 0;
-        }
-        return v - 1;
-      });
-    }, 1000);
-    return () => clearInterval(id);
-  }, [props.seconds]);
+  function toggleSound() {
+    if (sound) { setSound(false); return; }
+    try {
+      const context = audio.current ?? new AudioContext();
+      audio.current = context;
+      void context.resume().then(() => setSound(true)).catch(() => setSound(false));
+    } catch { setSound(false); }
+  }
 
-  // La pantalla no se apaga mientras corre el descanso. Donde no exista la API
-  // —hoy, Safari en iOS con la app fuera de la pantalla de inicio— no pasa nada.
   useEffect(() => {
+    const tick = () => setLeft(secondsRemaining(props.deadline, Date.now()));
+    tick();
+    const id = setInterval(tick, 250);
+    document.addEventListener("visibilitychange", tick);
+    return () => { clearInterval(id); document.removeEventListener("visibilitychange", tick); };
+  }, [props.deadline]);
+
+  useEffect(() => {
+    if (left !== 0 || notified.current) return;
+    notified.current = true;
+    navigator.vibrate?.([140, 70, 140]);
+    const context = audio.current;
+    if (sound && context?.state === "running") {
+      const oscillator = context.createOscillator();
+      const gain = context.createGain();
+      oscillator.frequency.value = 700;
+      gain.gain.setValueAtTime(0.12, context.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, context.currentTime + 0.3);
+      oscillator.connect(gain);
+      gain.connect(context.destination);
+      oscillator.start();
+      oscillator.stop(context.currentTime + 0.3);
+    }
+  }, [left, sound]);
+
+  useEffect(() => () => { void audio.current?.close().catch(() => {}); }, []);
+
+  const running = left > 0;
+  // Reacquirir el wake lock al regresar al entrenamiento.
+  useEffect(() => {
+    if (!running) return;
     const api = (navigator as Navigator & { wakeLock?: { request: (t: "screen") => Promise<Wake> } }).wakeLock;
     if (!api) return;
     let lock: Wake | null = null;
     let done = false;
-    void api
-      .request("screen")
-      .then((l) => {
+    let acquiring = false;
+    const acquire = () => {
+      if (done || acquiring || document.visibilityState !== "visible") return;
+      acquiring = true;
+      void api.request("screen").then((l) => {
         if (done) void l.release().catch(() => {});
         else lock = l;
-      })
-      .catch(() => {});
+      }).catch(() => {}).finally(() => { acquiring = false; });
+    };
+    acquire();
+    document.addEventListener("visibilitychange", acquire);
     return () => {
       done = true;
+      document.removeEventListener("visibilitychange", acquire);
       void lock?.release().catch(() => {});
     };
-  }, []);
+  }, [running]);
 
   const pct = props.seconds > 0 ? left / props.seconds : 0;
 
@@ -490,15 +521,16 @@ function RestTimer(props: { seconds: number; onDone: () => void }) {
         />
       </svg>
       <div>
-        <div class="font-mono text-[9.5px] uppercase tracking-[0.14em] text-[#5f6377]">Descanso</div>
-        <div class="min-w-[52px] text-center font-mono text-[17px] font-semibold">{formatRest(left)}</div>
+        <div role="status" class={"font-mono text-[11px] uppercase tracking-[0.1em] " + (left === 0 ? "text-[#3fb98a]" : "text-[#9296a8]")}>{left === 0 ? "¡Listo para otra serie!" : "Descanso"}</div>
+        <div class="min-w-[52px] text-center font-mono text-[21px] font-semibold tabular-nums">{formatRest(left)}</div>
       </div>
+      {left > 0 ? <button type="button" aria-pressed={sound} onClick={toggleSound} class="rounded-lg border border-[#2e3140] px-2 py-2 text-[11px] text-[#9296a8]">{sound ? "Sonido sí" : "Sonido no"}</button> : null}
       <button
         type="button"
-        class="font-mono text-[11px] tracking-[0.08em] text-[#5f6377] hover:text-[#e6e8ef]"
+        class="font-mono text-[11px] tracking-[0.08em] text-[#9296a8] hover:text-[#e6e8ef]"
         onClick={props.onDone}
       >
-        SALTAR
+        {left === 0 ? "CERRAR" : "SALTAR"}
       </button>
     </div>
   );
@@ -516,175 +548,170 @@ function todayDefaultDay(): string {
 }
 
 export function App() {
-  const { state, ready, logSet, setWeight, setWeek, markExported, replace } = useStore();
+  const [profile, setProfile] = useState<Profile>(() => {
+    try { return localStorage.getItem("rutina-profile") === "pareja" ? "pareja" : "personal"; }
+    catch { return "personal"; }
+  });
+  function changeProfile(next: Profile) {
+    try { localStorage.setItem("rutina-profile", next); } catch {}
+    setProfile(next);
+  }
+  return <Workout key={profile} profile={profile} changeProfile={changeProfile} />;
+}
 
-  const [day, setDay] = useState(todayDefaultDay());
+function Workout({ profile, changeProfile }: { profile: Profile; changeProfile: (next: Profile) => void }) {
+  const { state, ready, loaded, saveStatus, retry, logSet, setWeight, setRir, setWeek, markExported, replace, saveTrainingPlan, selectPlan, updateInventory } = useStore(profile);
+
+  const [view,setView]=useState<"home"|"plan"|"training"|"machines">("home");
+  const [gym,setGym]=useState<GymId>(DEFAULT_SETTINGS.gym);
+  const [chosenDay, setDay] = useState(todayDefaultDay());
   const [openId, setOpenId] = useState<string | null>(null);
-  const [rest, setRest] = useState<{ seconds: number; nonce: number } | null>(null);
+  const [rest, setRest] = useState<{ seconds: number; deadline: number; nonce: number } | null>(null);
+  const detailRef = useRef<HTMLDivElement>(null);
 
-  const list = exercisesForDay(day);
-  const current = exerciseById(openId ?? "") ?? list[0];
+  const plan=currentPlan(state);
+  const days=planDays(plan);
+  const day=days.some(d=>d.id===chosenDay)?chosenDay:days[0].id;
+  const list = planExercises(plan,day);
+
+
+  function activate(id:string|null){
+    selectPlan(id);
+    setDay(id?"dia-1":todayDefaultDay());
+    setOpenId(null);setRest(null);setView("training");
+    window.scrollTo({top:0});
+  }
+  function saveNewPlan(p:Plan){
+    saveTrainingPlan(p);
+    setDay("dia-1");setOpenId(null);setRest(null);setView("training");
+    window.scrollTo({top:0});
+  }
 
   const week = state.week;
   const kgFor = (ex: Exercise): number => state.weights[ex.id] ?? ex.start;
+  const earlierFor=(ex:Exercise,beforeWeek=week)=>historyFor(state,ex.id).find(h=>h.week<beforeWeek)?.entry;
   const entryFor = (ex: Exercise): SetEntry => state.log[slotKey(week, ex.id)] ?? emptyEntry(ex, kgFor(ex));
   const doneCount = (ex: Exercise) => entryFor(ex).reps.filter((v) => v > 0).length;
+  const current = list.find(e=>e.id===openId) ?? list.find(e=>doneCount(e)<e.sets) ?? list[0];
 
-  const totalSets = list.reduce((a, e) => a + e.sets, 0);
-  const loggedSets = list.reduce((a, e) => a + doneCount(e), 0);
+  const summary = sessionSummary(state, day);
+  const next = list.find((ex) => doneCount(ex) < ex.sets);
+  const activeName = profile === "personal" ? "Mi perfil" : "Pareja";
+  function selectExercise(id: string) {
+    setOpenId(id);
+    if (window.matchMedia("(max-width: 767px)").matches) {
+      requestAnimationFrame(() => detailRef.current?.scrollIntoView({ block: "start", behavior: "smooth" }));
+    }
+  }
 
   function onLog(ex: Exercise, index: number, reps: number) {
+    setOpenId(ex.id);
     logSet(ex, index, reps, kgFor(ex));
-    const after = doneCount(ex) + (reps > 0 ? 1 : -1);
-    if (reps > 0 && after < ex.sets) setRest({ seconds: ex.rest, nonce: Date.now() });
+    const before = entryFor(ex).reps[index] > 0;
+    const after = doneCount(ex) + Number(reps > 0) - Number(before);
+    if (reps > 0 && after < ex.sets) setRest({ seconds: ex.rest, deadline: Date.now() + ex.rest * 1000, nonce: Date.now() });
     else setRest(null);
   }
 
-  const dayInfo = PROGRAM.days.find((d) => d.id === day)!;
+  const dayInfo = days.find((d) => d.id === day)!;
+  // On the home screen, resume the first unfinished session. A completed week
+  // is not reset until the user explicitly starts a new one.
+  const unfinished=days.find(d=>{const rows=planExercises(plan,d.id);return rows.some(e=>doneCount(e)<e.sets)});
+  const homeDay=unfinished??days[0];
+  const homeWeek=!unfinished?Math.min(520,week+1):week;
+  const homeExercises=plan||Object.keys(state.log).length?planExercises(plan,homeDay.id):planExercises(generatePlan({...DEFAULT_SETTINGS,gym},state.inventory,"preview","2026-01-01"),"dia-1");
+  const startToday=()=>{
+    if(!plan && !Object.keys(state.log).length){
+      const p=generatePlan({...DEFAULT_SETTINGS,gym},state.inventory,crypto.randomUUID().replaceAll("-",""),new Date().toISOString());
+      saveNewPlan(p);return;
+    }
+    if(!unfinished)setWeek(week+1);
+    setDay(homeDay.id);setOpenId(null);setRest(null);setView("training");window.scrollTo({top:0});
+  };
 
   // Sin esto se pinta la semana 1 con los pesos iniciales y salta al valor real
   // cuando resuelve IndexedDB.
-  if (!ready) return <main class="min-h-screen bg-[#08080b]" />;
+  if (!ready) return <main class="min-h-screen bg-[#08080b] p-6 text-[#9296a8]" role="status">Cargando tu rutina…</main>;
+  if (!loaded) return <main class="min-h-screen bg-[#08080b] p-6 text-[#e6e8ef]"><h1 class="text-xl font-semibold">No pudimos leer tu historial</h1><p class="my-4 text-[#9296a8]">No vamos a sobrescribirlo. Probá de nuevo.</p><button type="button" onClick={retry} class="rounded-lg bg-[#5b8cff] px-4 py-3 text-[#08080b]">Reintentar</button></main>;
 
   return (
-    <main class="min-h-screen bg-[#08080b] pb-36 font-sans text-[#e6e8ef] sm:pb-24">
-      <header class="sticky top-0 z-20 border-b border-[#23252f] bg-[#08080b]/90 backdrop-blur">
-        <div class="mx-auto flex max-w-[1240px] items-baseline justify-between px-4 pb-2.5 pt-3.5">
-          <div class="font-mono text-[13px] font-semibold uppercase tracking-[0.18em]">
-            Rutina<span class="text-[#5b8cff]">.</span>
-          </div>
-          <div class="flex items-center gap-3">
-            <div class="flex items-center gap-2 font-mono text-[11px] tracking-[0.08em] text-[#5f6377]">
-              <button
-                type="button"
-                class="h-5 w-5 rounded border border-[#2e3140] leading-none text-[#9296a8] hover:border-[#5b8cff] hover:text-[#5b8cff]"
-                aria-label="Semana anterior"
-                onClick={() => setWeek(Math.max(1, week - 1))}
-              >
-                −
-              </button>
-              <span>
-                SEMANA <b class="font-medium text-[#9296a8]">{week}</b>
-              </span>
-              <button
-                type="button"
-                class="h-5 w-5 rounded border border-[#2e3140] leading-none text-[#9296a8] hover:border-[#5b8cff] hover:text-[#5b8cff]"
-                aria-label="Semana siguiente"
-                onClick={() => setWeek(week + 1)}
-              >
-                +
-              </button>
-            </div>
-            <DataMenu state={state} onReplace={replace} onExported={markExported} />
-          </div>
+    <main class="fitness-app min-h-screen pb-36 font-sans text-[#f7f8f4] sm:pb-24">
+      <header class="fitness-header sticky top-0 z-20">
+        <div class="mx-auto flex max-w-[920px] items-center justify-between px-5 py-3">
+          <button class="brand" onClick={()=>{setView("home");setRest(null);window.scrollTo({top:0})}} aria-label="Inicio de Rutina">rutina<span>.</span></button>
+          <div class="flex items-center gap-3"><span role="status" class="text-[11px] text-[#a5aaa0]">{saveStatus === "saving" ? "Guardando…" : saveStatus === "saved" ? "✓ Guardado local" : "Sin guardar"}</span><DataMenu state={state} profile={profile} onReplace={replace} onExported={markExported}/></div>
         </div>
-
-        <div class="mx-auto flex max-w-[1240px] px-2.5" role="tablist">
-          {PROGRAM.days.map((d) => (
-            <button
-              key={d.id}
-              type="button"
-              role="tab"
-              aria-selected={d.id === day}
-              class={
-                "flex-1 border-b-2 px-1.5 pb-3 pt-2.5 text-center " +
-                (d.id === day
-                  ? "border-[#5b8cff] text-[#e6e8ef]"
-                  : "border-transparent text-[#5f6377] hover:text-[#9296a8]")
-              }
-              onClick={() => {
-                setDay(d.id);
-                setOpenId(exercisesForDay(d.id)[0].id);
-                setRest(null);
-              }}
-            >
-              <div class="font-mono text-[12px] font-semibold tracking-[0.12em]">{d.short}</div>
-              <div class="mt-0.5 text-[10.5px] opacity-75">{d.focus}</div>
-            </button>
-          ))}
+        <div class="mx-auto flex max-w-[920px] items-center justify-between px-5 pb-3">
+          <div class="flex rounded-full bg-[#20241f] p-1" aria-label="Perfil local">
+            {(["personal","pareja"] as const).map(p=><button key={p} type="button" aria-pressed={p===profile} disabled={p!==profile&&saveStatus==="saving"} onClick={()=>{if(p===profile||saveStatus==="saving")return;if(saveStatus==="error"&&!confirm("Hay cambios sin guardar. ¿Cambiar de perfil igual?"))return;changeProfile(p)}} class={"rounded-full px-4 py-2 text-xs font-semibold "+(p===profile?"bg-[#c6f36d] text-[#18200a]":"text-[#a5aaa0]")}>{p==="personal"?"Mi perfil":"Pareja"}</button>)}
+          </div>
+          {view==="training"?<details class="week-menu"><summary>Semana {week}</summary><div><button aria-label="Semana anterior" onClick={e=>{const menu=e.currentTarget.closest("details");if(menu)menu.open=false;setWeek(Math.max(1,week-1));setRest(null);setOpenId(null)}}>Anterior</button><button aria-label="Semana siguiente" onClick={e=>{const menu=e.currentTarget.closest("details");if(menu)menu.open=false;setWeek(week+1);setRest(null);setOpenId(null)}}>Siguiente</button></div></details>:<span class="text-xs text-[#a5aaa0]">Tu entrenamiento</span>}
         </div>
+        <nav class="fitness-nav mx-auto max-w-[920px]" aria-label="Navegación principal">
+          {([["home","Hoy"],["plan","Mi plan"],["machines","Máquinas"]] as const).map(([id,name])=><button key={id} type="button" aria-pressed={view===id||(id==="home"&&view==="training")} onClick={()=>{if(id==="machines"&&plan)setGym(plan.settings.gym);setView(id);setRest(null);window.scrollTo({top:0})}}>{name}</button>)}
+        </nav>
+        {view==="training"?<div class="fitness-days mx-auto max-w-[920px]" role="tablist">{days.map((d,i)=><button key={d.id} role="tab" aria-selected={d.id===day} onClick={()=>{setDay(d.id);setOpenId(null);setRest(null)}}>Día {i+1}</button>)}</div>:null}
       </header>
 
-      <div class="mx-auto grid max-w-[1240px] gap-5 p-4 md:grid-cols-[330px_1fr] md:items-start">
-        <div class="md:sticky md:top-[104px]">
-          <div class="mb-3 flex flex-wrap gap-3 font-mono text-[10.5px] uppercase tracking-[0.06em] text-[#5f6377]">
-            <span>{dayInfo.name}</span>
-            <span>·</span>
-            <span>{dayInfo.focus}</span>
-            <span>·</span>
-            <span>
-              <b class="font-medium text-[#9296a8]">{loggedSets}</b>/{totalSets} series
-            </span>
-          </div>
-
-          <div class="flex flex-col gap-1.5">
-            {list.map((ex, i) => {
-              const reps = entryFor(ex).reps;
-              const n = reps.filter((v) => v > 0).length;
-              const done = n >= ex.sets;
-              const active = current && ex.id === current.id;
-              return (
-                <button
-                  key={ex.id}
-                  type="button"
-                  class={
-                    "grid grid-cols-[26px_1fr_auto] items-center gap-3 rounded-lg border p-3 text-left " +
-                    (active ? "border-[#5b8cff] bg-[#16171d]" : "border-[#23252f] bg-[#0f1014] hover:border-[#2e3140]")
-                  }
-                  onClick={() => setOpenId(ex.id)}
-                >
-                  <span class={"font-mono text-[11px] " + (active ? "text-[#5b8cff]" : "text-[#5f6377]")}>
-                    {String(i + 1).padStart(2, "0")}
-                  </span>
-                  <span>
-                    <span class={"block text-[13.5px] font-medium leading-tight " + (done ? "text-[#9296a8]" : "")}>
-                      {ex.name}
-                    </span>
-                    <span class="mt-1 block font-mono text-[10.5px] tracking-[0.04em] text-[#5f6377]">
-                      {ex.sets}×{ex.repMin}-{ex.repMax} · {kgFor(ex)} kg
-                    </span>
-                  </span>
-                  <span class="flex items-center gap-1.5">
-                    {done ? <span class="font-mono text-[13px] text-[#3fb98a]">✓</span> : null}
-                    <span class="flex gap-[3px]">
-                      {reps.map((v, k) => (
-                        <span
-                          key={k}
-                          class={
-                            "h-3.5 w-[5px] rounded-sm border " +
-                            (v > 0 ? "border-[#5b8cff] bg-[#5b8cff]" : "border-[#2e3140] bg-[#1d1f27]")
-                          }
-                        />
-                      ))}
-                    </span>
-                  </span>
-                </button>
-              );
-            })}
-          </div>
+      {saveStatus === "error" ? <div role="alert" class="mx-auto mt-3 flex max-w-[1208px] flex-wrap items-center justify-between gap-2 rounded-lg border border-[#d9a441] bg-[#d9a441]/10 p-3 text-[#e6e8ef]"><span>Los últimos cambios no se guardaron. Exportá un JSON antes de cerrar.</span><button type="button" onClick={retry} class="rounded-md border px-3 py-2">Reintentar guardado</button></div> : null}
+      <div hidden={view!=="plan"}><PlannerView key={state.activePlan??"legacy"} state={state} save={saveNewPlan} activate={activate} gym={gym} onGym={setGym} onEquipment={()=>{setView("machines");window.scrollTo({top:0})}}/></div>
+      {view==="machines"? <EquipmentView inventory={state.inventory} onChange={updateInventory} gym={gym} onGym={setGym}/> : null}
+      {view==="home"?<section class="fitness-home mx-auto max-w-[760px] px-5 pt-7">
+        <div class="eyebrow">TU ENTRENAMIENTO</div>
+        <h1>Vamos a entrenar.</h1>
+        <p class="intro">{plan?plan.name:"Ganar músculo"} · {plan?plan.days.length:3} días por semana</p>
+        <div class="hero-workout">
+          <div class="eyebrow">{plan&&!unfinished?"SEMANA COMPLETADA":"PRÓXIMA SESIÓN"}</div>
+          <h2>{plan?homeDay.focus:"Cuerpo completo"}</h2>
+          <p>{homeExercises.length} ejercicios · Principalmente máquinas</p>
+          <div class="hero-photos">{homeExercises.slice(0,3).map(ex=><div key={ex.id}>{ex.hasReference!==false?<img src={import.meta.env.BASE_URL+"ref/"+catalogIdOf(ex)+"-0.webp"} alt={ex.name}/>:<span>{ex.name}</span>}</div>)}</div>
+          <button class="action-main" onClick={startToday}>{plan&&!unfinished?"Empezar nueva semana":plan?"Continuar entrenamiento":"Empezar entrenamiento"} <span>→</span></button>
         </div>
-
+        <p class="intro">Seguí las fotos, hacé las repeticiones y registrá cada serie.</p>
+        <h2 class="section-title">Lo que vas a hacer</h2>
+        <div class="exercise-list">{homeExercises.map((e,i)=><div class="exercise-row" key={e.id}>{e.hasReference!==false?<img src={import.meta.env.BASE_URL+"ref/"+catalogIdOf(e)+"-0.webp"} alt=""/>:<div class="photo-placeholder">{i+1}</div>}<div><strong>{e.name}</strong><small>{e.sets} series de {coach(e,kgFor(e),earlierFor(e,homeWeek)).reps} repeticiones</small></div><span>{i+1}</span></div>)}</div>
+        <p class="intro text-xs mt-4">Las fotos son referencias generales. Confirmá las máquinas disponibles en tu gimnasio.</p>
+        <button class="secondary-action mt-5" onClick={()=>setView("plan")}>Cambiar o crear mi rutina</button>
+      </section>:null}
+      {view==="training"? <>
+      <section class="mx-auto max-w-[920px] px-5 pt-5" aria-label="Resumen del entrenamiento">
+        <div class="flex items-center justify-between gap-3"><div><div class="eyebrow">{dayInfo.name} · {activeName}</div><h1 class="training-heading">{summary.total>0&&summary.sets===summary.total?"¡Terminaste!":dayInfo.focus}</h1></div><span class="progress-pill">{summary.finished} de {summary.exercises}</span></div>
+        <div aria-label="Series completadas" role="progressbar" aria-valuenow={summary.sets} aria-valuemax={summary.total} aria-valuemin={0} class="my-3 h-2 overflow-hidden rounded-full bg-[#343b2e]"><div class="h-full rounded-full bg-[#c6f36d]" style={{width:(summary.total?100*summary.sets/summary.total:0)+"%"}}/></div>
+        <div class="flex items-center justify-between text-xs text-[#a5aaa0]"><span>{summary.sets} de {summary.total} series hechas</span><button class="underline" onClick={()=>setView("home")}>Ver inicio</button></div>
+      </section>
+      <div class="mx-auto grid max-w-[920px] gap-4 px-5 py-5 md:grid-cols-[260px_1fr] md:items-start">
+        <details class="session-list">
+          <summary>Ver todos los ejercicios ({list.length})</summary>
+          <div class="exercise-list" aria-label="Ejercicios de la sesión">{list.map((ex,i)=><button key={ex.id} class={"exercise-row "+(current?.id===ex.id?"selected":"")} onClick={()=>selectExercise(ex.id)}>{ex.hasReference!==false?<img src={import.meta.env.BASE_URL+"ref/"+catalogIdOf(ex)+"-0.webp"} alt=""/>:<span class="photo-placeholder">{i+1}</span>}<div><strong>{ex.name}</strong><small>{doneCount(ex)}/{ex.sets} series</small></div><span>{doneCount(ex)>=ex.sets?"✓":"→"}</span></button>)}</div>
+        </details>
+        <div ref={detailRef} class="scroll-mt-44 min-w-0">
         {current ? (
           <Detail
+            key={current.id+"-"+week}
             ex={current}
             kg={kgFor(current)}
             entry={entryFor(current)}
-            previous={state.log[slotKey(week - 1, current.id)]}
-            history={historyFor(state, current.id).filter((h) => h.week !== week)}
+            previous={earlierFor(current)}
+            history={historyFor(state, current.id).filter((h) => h.week < week)}
             onLog={onLog}
             onWeight={(kg) => setWeight(current.id, kg)}
+            onRir={(idx,rir)=>setRir(current,idx,rir)}
+            nextExercise={next && next.id !== current.id ? next : undefined}
+            onNext={selectExercise}
+            machine={plan?getMachine(state.inventory,plan.settings.gym,catalogIdOf(current)):undefined}
           />
         ) : null}
+        </div>
       </div>
 
-      <p class="mx-auto max-w-[1240px] px-5 pb-10 text-[12px] leading-relaxed text-[#5f6377]">
-        <b class="font-medium text-[#9296a8]">Progresión doble.</b> Empezás en el extremo bajo del rango. Cuando llegás
-        al extremo alto en todas las series, la próxima sesión subís el peso y volvés al extremo bajo.{" "}
+      <p class="mx-auto max-w-[1240px] px-5 pb-10 text-[12px] leading-relaxed text-[#8a90a4]">
+        <b class="font-medium text-[#9296a8]">Progresión doble.</b> La próxima sesión se ajusta según tus repeticiones y cómo te sentiste. Si terminás con margen, sumás repeticiones y después probás un aumento pequeño de peso.{" "}
         <b class="font-medium text-[#9296a8]">Calentá 5–8 min</b> antes de cada sesión y hacé 2 series de aproximación
         con poco peso en el primer ejercicio pesado del día.
       </p>
 
-      {rest ? <RestTimer key={rest.nonce} seconds={rest.seconds} onDone={() => setRest(null)} /> : null}
+      {rest ? <RestTimer key={rest.nonce} seconds={rest.seconds} deadline={rest.deadline} onDone={() => setRest(null)} /> : null}
+      </>:null}
     </main>
   );
 }
@@ -697,159 +724,61 @@ function Detail(props: {
   history: { week: number; entry: SetEntry }[];
   onLog: (ex: Exercise, index: number, reps: number) => void;
   onWeight: (kg: number) => void;
+  onRir: (idx:number,rir:number|null)=>void;
+  nextExercise?: Exercise;
+  onNext: (id: string) => void;
+  machine?: import("./planner.ts").Machine;
 }) {
   const { ex, kg, entry, previous } = props;
   const reps = entry.reps;
-  // Comparar contra la semana pasada solo tiene sentido si el peso era el mismo:
-  // 12 reps con 30 kg no dicen nada sobre si ya podés subir desde 40.
-  const sameLoad = previous && previous.kg.every((v, i) => (previous.reps[i] > 0 ? v === kg : true));
-  const prog = progressionFor(ex, kg, sameLoad ? previous.reps : undefined);
-  const options: number[] = [];
-  for (let r = Math.max(1, ex.repMin - 2); r <= ex.repMax + 2; r++) options.push(r);
-  const nextSet = reps.filter((v) => v > 0).length + 1;
-
-  return (
-    <div class="overflow-hidden rounded-xl border border-[#23252f] bg-[#0f1014]">
-      <div class="border-b border-[#23252f] px-5 pb-3.5 pt-4">
-        <h2 class="text-[19px] font-semibold tracking-tight">{ex.name}</h2>
-        <div class="mt-2 flex flex-wrap gap-1.5">
-          {ex.primary.map((m) => (
-            <span
-              key={m}
-              class="rounded-full border border-[#5b8cff]/40 bg-[#5b8cff]/10 px-2 py-0.5 font-mono text-[9.5px] uppercase tracking-[0.09em] text-[#5b8cff]"
-            >
-              {MUSCLE[m][1]}
-            </span>
-          ))}
-          {ex.secondary.map((m) => (
-            <span
-              key={m}
-              class="rounded-full border border-[#2e3140] px-2 py-0.5 font-mono text-[9.5px] uppercase tracking-[0.09em] text-[#5f6377]"
-            >
-              {MUSCLE[m][1]}
-            </span>
-          ))}
-        </div>
-      </div>
-
-      <MovementStage ex={ex} />
-
-      <RealPhotos ex={ex} />
-
-      <div class="border-b border-[#23252f] px-5 py-4">
-        <div class="mb-2.5 font-mono text-[9.5px] uppercase tracking-[0.16em] text-[#5f6377]">
-          Serie {Math.min(nextSet, ex.sets)} de {ex.sets} · descanso {formatRest(ex.rest)}
-        </div>
-
-        <div class="mb-3.5 flex items-center gap-2.5">
-          <div class="flex items-center overflow-hidden rounded-lg border border-[#2e3140]">
-            <button
-              type="button"
-              class="h-9 w-8 text-[#9296a8] hover:bg-[#1d1f27] hover:text-[#5b8cff]"
-              aria-label="Bajar peso"
-              onClick={() => props.onWeight(Math.max(0, kg - ex.inc))}
-            >
-              −
-            </button>
-            <span class="w-16 border-x border-[#2e3140] bg-[#16171d] py-2 text-center font-mono text-[15px] font-semibold">
-              {kg}
-            </span>
-            <button
-              type="button"
-              class="h-9 w-8 text-[#9296a8] hover:bg-[#1d1f27] hover:text-[#5b8cff]"
-              aria-label="Subir peso"
-              onClick={() => props.onWeight(kg + ex.inc)}
-            >
-              +
-            </button>
-          </div>
-          <span class="font-mono text-[11px] text-[#5f6377]">KG</span>
-          <span class={"text-[12px] leading-snug " + (prog.canGoUp ? "text-[#3fb98a]" : "text-[#9296a8]")}>
-            {prog.text}
-          </span>
-        </div>
-
-        <div class="flex flex-col gap-1.5">
-          {reps.map((value, i) => (
-            <div
-              key={i}
-              class={
-                // scroll-mb reserva el alto de la barra de descanso al hacer scroll
-                // hacia una serie, para que nunca quede tapada por el timer.
-                "grid scroll-mb-28 grid-cols-[30px_1fr_auto] items-center gap-2.5 rounded-lg border p-2 sm:scroll-mb-6 " +
-                (value > 0 ? "border-[#3fb98a]/30 bg-[#3fb98a]/5" : "border-[#23252f] bg-[#16171d]")
-              }
-            >
-              <span class="font-mono text-[10px] tracking-[0.08em] text-[#5f6377]">S{i + 1}</span>
-              {value > 0 ? (
-                <span class="font-mono text-[12.5px]">
-                  {value} reps <span class="text-[#5f6377]">× {entry.kg[i]} kg</span>
-                </span>
-              ) : (
-                <span class="flex flex-wrap gap-1">
-                  {options.map((r) => (
-                    <button
-                      key={r}
-                      type="button"
-                      class="h-7 min-w-[30px] rounded-md border border-[#2e3140] px-1.5 font-mono text-[12px] text-[#9296a8] hover:border-[#5b8cff] hover:text-[#5b8cff]"
-                      onClick={() => props.onLog(ex, i, r)}
-                    >
-                      {r}
-                    </button>
-                  ))}
-                </span>
-              )}
-              {value > 0 ? (
-                <button
-                  type="button"
-                  class="font-mono text-[10px] tracking-[0.06em] text-[#5f6377] hover:text-[#e6e8ef]"
-                  onClick={() => props.onLog(ex, i, 0)}
-                >
-                  DESHACER
-                </button>
-              ) : (
-                <span />
-              )}
-            </div>
-          ))}
-        </div>
-      </div>
-
-      <History rows={props.history} />
-
-      <div class="border-b border-[#23252f] px-5 py-4">
-        <div class="mb-2.5 font-mono text-[9.5px] uppercase tracking-[0.16em] text-[#5f6377]">Cómo se hace</div>
-        <ul class="flex flex-col gap-2">
-          {ex.cues.map((c) => (
-            <li key={c} class="relative pl-4 text-[13.5px] leading-relaxed">
-              <span class="absolute left-0 top-2 h-[5px] w-[5px] rounded-full bg-[#9d7bff]" />
-              {c}
-            </li>
-          ))}
-        </ul>
-      </div>
-
-      <div class="border-b border-[#23252f] px-5 py-4">
-        <div class="mb-2.5 font-mono text-[9.5px] uppercase tracking-[0.16em] text-[#5f6377]">Preparar la máquina</div>
-        <p class="text-[13px] leading-relaxed text-[#9296a8]">{ex.setup}</p>
-      </div>
-
-      {ex.alt ? (
-        <div class="border-b border-[#23252f] px-5 py-4">
-          <div class="mb-2.5 font-mono text-[9.5px] uppercase tracking-[0.16em] text-[#5f6377]">Por qué este</div>
-          <p class="text-[13px] leading-relaxed text-[#9296a8]">{ex.alt}</p>
-        </div>
-      ) : null}
-
-      <div class="px-5 py-4">
-        <div class="flex items-start gap-2.5 rounded-lg border border-[#d9a441]/20 bg-[#d9a441]/5 px-3 py-2.5">
-          <b class="flex-none pt-0.5 font-mono text-[10px] uppercase tracking-[0.1em] text-[#d9a441]">Error</b>
-          <span class="text-[13px] leading-relaxed text-[#9296a8]">{ex.error}</span>
-        </div>
-      </div>
+  const advice=coach(ex,kg,previous);
+  const target=advice.reps;
+  const nextIndex=reps.findIndex(v=>v===0);
+  const lastUnrated=reps.map((v,i)=>v>0&&entry.rir?.[i]==null?i:-1).filter(i=>i>=0).pop();
+  const [actual,setActual]=useState(target);
+  const logRef=useRef<HTMLDivElement>(null);
+  useEffect(()=>setActual(target),[ex.id,nextIndex,target]);
+  return <article class="guided-card">
+    <div class="guided-title">
+      <div class="eyebrow">{ex.primary.map(m=>MUSCLE[m]?.[1]).filter(Boolean).join(" · ")}</div>
+      <h2>{ex.name}</h2>
+      <div class="prescription"><div><strong>{ex.sets}</strong><span>series</span></div><div><strong>{target}</strong><span>repeticiones</span></div><div><strong>{formatRest(ex.rest)}</strong><span>descanso</span></div></div>
+      {previous?<div class="progress-coach">
+        <span class="eyebrow">TU PROGRESO</span><strong>{advice.title}</strong>
+        {previous?<p class="previous-result">Última vez: {previous.reps.filter(v=>v>0).join(" + ")} reps · {Array.from(new Set(previous.kg.filter((_,i)=>previous.reps[i]>0))).join(" / ")} kg</p>:null}
+        <p>{advice.detail}</p>
+        {advice.suggestedKg!==undefined&&nextIndex===0?<button class="secondary-action mt-3" onClick={()=>props.onWeight(advice.suggestedKg!)}>Probar {advice.suggestedKg} kg</button>:null}
+      </div>:null}
     </div>
-  );
+    {props.machine?.photo?<figure class="machine-real"><img src={props.machine.photo} alt="Tu máquina del gimnasio"/><figcaption>Tu máquina{props.machine.model?" · "+props.machine.model:""}</figcaption></figure>:null}
+    <div class="visual-guide">
+      <h3>Así se hace</h3>
+      {ex.hasReference!==false?<><div class="movement-pair">{[0,1].map(n=><figure key={n}><img src={import.meta.env.BASE_URL+"ref/"+catalogIdOf(ex)+"-"+n+".webp"} alt={ex.name+" — "+ex.labels[n]} width={640} height={640}/><figcaption>{n===0?"1. Posición inicial":"2. Movimiento"}</figcaption></figure>)}</div><p class="caption">Fotos orientativas; el modelo de tu gimnasio puede variar.</p><details class="animation-toggle"><summary>Ver movimiento animado</summary><MovementStage ex={ex}/></details></>:<p class="caption">Todavía no hay foto de referencia para esta variante. Mirá la explicación y la placa de la máquina.</p>}
+      <div class="setup"><strong>Preparación</strong><p>{ex.setup}</p></div>
+      <ol class="cue-list">{ex.cues.map((c,i)=><li key={c}><span>{i+1}</span>{c}</li>)}</ol>
+      <p class="avoid"><strong>Evitá:</strong> {ex.error}</p>
+      <button class="secondary-action mt-4" onClick={()=>logRef.current?.scrollIntoView({block:"start",behavior:"smooth"})}>Ir a registrar mi serie</button>
+    </div>
+    <div class="log-panel scroll-mt-48" ref={logRef}>
+      <h3>{nextIndex<0?"¡Ejercicio completado!":"Serie "+(nextIndex+1)+" de "+ex.sets}</h3>
+      {lastUnrated!==undefined?<div class="effort-coach">
+        <strong>¿Cómo te resultó la serie {lastUnrated+1}?</strong>
+        <p>Esto ayuda a decidir cuándo subir.</p>
+        <div><button onClick={()=>props.onRir(lastUnrated,1)}>Muy justa</button><button onClick={()=>props.onRir(lastUnrated,2)}>Podía 2–3 más</button><button onClick={()=>props.onRir(lastUnrated,4)}>Fácil</button></div>
+      </div>:null}
+      {nextIndex>=0?<><p class="coach-note">Hacé <b>{target} repeticiones</b> con buena técnica. Elegí un peso que te permita hacer 2 o 3 más; si no llegás, anotá las que hiciste.</p>
+      <label class="field-label" for="weight">Peso que estás usando</label>
+      <div class="stepper"><button aria-label="Bajar peso" onClick={()=>props.onWeight(Math.max(0,kg-ex.inc))}>−</button><div><input id="weight" aria-label="Peso en kg" type="number" min={0} max={1000} step={0.5} value={kg} onChange={e=>props.onWeight(Number(e.currentTarget.value))}/><span>kg</span></div><button aria-label="Subir peso" onClick={()=>props.onWeight(kg+ex.inc)}>+</button></div>
+      <p class="caption">{kg===0?"Elegí una carga liviana para empezar.":"Usá el peso real marcado en la máquina."}</p>
+      <label class="field-label" for="actual-reps">Repeticiones que hiciste</label>
+      <div class="stepper"><button aria-label="Una repetición menos" onClick={()=>setActual(v=>Math.max(1,v-1))}>−</button><div><input id="actual-reps" aria-label="Repeticiones que hiciste" type="number" min={1} max={300} value={actual} onInput={e=>setActual(Math.max(1,Math.min(300,Math.floor(Number(e.currentTarget.value)||1))))}/><span>reps</span></div><button aria-label="Una repetición más" onClick={()=>setActual(v=>Math.min(300,v+1))}>+</button></div>
+      <button class="action-main mt-4" onClick={()=>props.onLog(ex,nextIndex,actual)}>Registrar serie <span>✓</span></button></>:props.nextExercise?<button class="action-main mt-4" onClick={()=>props.onNext(props.nextExercise!.id)}>Siguiente ejercicio <span>→</span></button>:<p class="coach-note">Revisá tu sesión o volvé al inicio.</p>}
+      {reps.some(v=>v>0)?<details class="completed-details"><summary>Series registradas ({reps.filter(v=>v>0).length})</summary>{reps.map((v,i)=>v>0?<div class="completed-row" key={i}><div><strong>Serie {i+1}</strong><small>{v} reps · {entry.kg[i]} kg</small><label class="caption">¿Cuántas más podías hacer? <select aria-label={"Repeticiones en reserva serie "+(i+1)} value={entry.rir?.[i]??""} onChange={e=>props.onRir(i,e.currentTarget.value===""?null:Number(e.currentTarget.value))}><option value="">Opcional</option>{[0,1,2,3,4,5].map(n=><option key={n} value={n}>{n===5?"5+":n}</option>)}</select></label></div><button onClick={()=>props.onLog(ex,i,0)}>Deshacer</button></div>:null)}</details>:null}
+    </div>
+    <History rows={props.history}/>
+  </article>;
 }
+
 
 /* ------------------------------------------------------------------ */
 /* Datos                                                               */
@@ -860,7 +789,7 @@ function Detail(props: {
  * o se cambia de teléfono, no hay servidor del que recuperarlo. El export a JSON
  * es la única copia de seguridad.
  */
-function DataMenu(props: { state: State; onReplace: (next: State) => void; onExported: () => void }) {
+function DataMenu(props: { state: State; profile: Profile; onReplace: (next: State) => void; onExported: () => void }) {
   const [open, setOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const file = useRef<HTMLInputElement>(null);
@@ -879,9 +808,9 @@ function DataMenu(props: { state: State; onReplace: (next: State) => void; onExp
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = "rutina-" + new Date().toLocaleDateString("sv-SE") + ".json";
+    a.download = "rutina-" + props.profile + "-" + new Date().toLocaleDateString("sv-SE") + ".json";
     a.click();
-    URL.revokeObjectURL(url);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
     props.onExported();
     setOpen(false);
   }
@@ -893,7 +822,7 @@ function DataMenu(props: { state: State; onReplace: (next: State) => void; onExp
     try {
       const next = fromBackup(await picked.text());
       const sets = Object.keys(next.log).length;
-      if (!confirm("Reemplazar lo que hay ahora por el archivo (semana " + next.week + ", " + sets + " ejercicios con series)?")) return;
+      if (!confirm("Importar en " + (props.profile === "personal" ? "Mi perfil" : "Pareja") + " y reemplazar su historial (semana " + next.week + ", " + sets + " ejercicios con series)? Exportá una copia de tu historial antes si querés conservarlo.")) return;
       props.onReplace(next);
       setError(null);
       setOpen(false);
@@ -917,13 +846,14 @@ function DataMenu(props: { state: State; onReplace: (next: State) => void; onExp
       {open ? (
         <>
           <button type="button" class="fixed inset-0 z-30 cursor-default" aria-label="Cerrar" onClick={() => setOpen(false)} />
-          <div class="absolute right-0 z-40 mt-2 w-64 rounded-lg border border-[#2e3140] bg-[#16171d] p-3 shadow-2xl">
-            <p class={"mb-2.5 text-[11.5px] leading-relaxed " + (stale ? "text-[#d9a441]" : "text-[#5f6377]")}>
+          <div role="dialog" aria-label="Datos del perfil" class="absolute right-0 z-40 mt-2 w-64 rounded-lg border border-[#2e3140] bg-[#16171d] p-3 shadow-2xl">
+            <div class="mb-3 flex items-center justify-between"><b class="text-[13px]">{props.profile === "personal" ? "Mi perfil" : "Pareja"}</b><button type="button" aria-label="Cerrar datos" class="rounded border border-[#2e3140] px-2 py-1 text-[#9296a8]" onClick={() => setOpen(false)}>×</button></div>
+            <p class={"mb-2.5 text-[11.5px] leading-relaxed " + (stale ? "text-[#d9a441]" : "text-[#8a90a4]")}>
               {stale
                 ? days === null
                   ? "Todavía no exportaste nunca. Si se borran los datos del sitio, se pierde el historial."
                   : "Hace " + days + " días que no exportás. El historial solo vive en este navegador."
-                : "El historial se guarda solo en este navegador. Exportá cada tanto."}
+                : "Cada perfil tiene su historial en este navegador. Exportá cada tanto."}
             </p>
             <button
               type="button"
@@ -960,57 +890,10 @@ function DataMenu(props: { state: State; onReplace: (next: State) => void; onExp
 
 /**
  * El esquema dice cómo se mueve el cuerpo; la foto dice cómo es la máquina.
- * Vienen de free-exercise-db (dominio público) y no son las máquinas de este
+ * Son referencias existentes del proyecto; no son las máquinas de este
  * gimnasio, así que van cerradas por defecto y solo se descargan si las abrís.
  * El service worker las guarda al vuelo, así que una vez vistas quedan offline.
  */
-function RealPhotos(props: { ex: Exercise }) {
-  const { ex } = props;
-  const [open, setOpen] = useState(false);
-
-  useEffect(() => setOpen(false), [ex.id]);
-
-  return (
-    <div class="border-b border-[#23252f] px-5 py-4">
-      <button
-        type="button"
-        class="flex w-full items-center justify-between font-mono text-[9.5px] uppercase tracking-[0.16em] text-[#5f6377] hover:text-[#9296a8]"
-        aria-expanded={open}
-        onClick={() => setOpen(!open)}
-      >
-        <span>Foto de la máquina</span>
-        <span class="text-[13px] leading-none">{open ? "−" : "+"}</span>
-      </button>
-
-      {open ? (
-        <>
-          <div class="mt-3 grid grid-cols-2 gap-2">
-            {[0, 1].map((n) => (
-              <figure key={n} class="m-0">
-                <img
-                  src={import.meta.env.BASE_URL + "ref/" + ex.id + "-" + n + ".webp"}
-                  alt={ex.name + ", " + ex.labels[n].toLowerCase()}
-                  width={640}
-                  height={640}
-                  loading="lazy"
-                  decoding="async"
-                  class="block aspect-square w-full rounded-lg border border-[#23252f] object-cover"
-                />
-                <figcaption class="mt-1.5 font-mono text-[9.5px] uppercase tracking-[0.1em] text-[#5f6377]">
-                  {ex.labels[n]}
-                </figcaption>
-              </figure>
-            ))}
-          </div>
-          <p class="mt-2.5 text-[11.5px] leading-relaxed text-[#5f6377]">
-            Referencia del movimiento, no de tu gimnasio: la máquina de la foto puede ser otra.
-          </p>
-        </>
-      ) : null}
-    </div>
-  );
-}
-
 /* ------------------------------------------------------------------ */
 /* Historial                                                           */
 /* ------------------------------------------------------------------ */
@@ -1029,7 +912,7 @@ function History(props: { rows: { week: number; entry: SetEntry }[] }) {
     <div class="border-b border-[#23252f] px-5 py-4">
       <button
         type="button"
-        class="flex w-full items-center justify-between font-mono text-[9.5px] uppercase tracking-[0.16em] text-[#5f6377] hover:text-[#9296a8]"
+        class="flex w-full items-center justify-between font-mono text-[9.5px] uppercase tracking-[0.16em] text-[#8a90a4] hover:text-[#9296a8]"
         aria-expanded={open}
         onClick={() => setOpen(!open)}
       >
@@ -1052,16 +935,16 @@ function History(props: { rows: { week: number; entry: SetEntry }[] }) {
                 key={row.week}
                 class="grid grid-cols-[64px_1fr_auto] items-baseline gap-2 rounded-lg border border-[#23252f] bg-[#16171d] px-2.5 py-2"
               >
-                <span class="font-mono text-[10px] uppercase tracking-[0.08em] text-[#5f6377]">
+                <span class="font-mono text-[10px] uppercase tracking-[0.08em] text-[#8a90a4]">
                   Sem {row.week}
                 </span>
                 <span class="font-mono text-[12px] text-[#9296a8]">{done.join(" · ")}</span>
-                <span class="font-mono text-[11px] text-[#5f6377]">{loads.join("/")} kg</span>
+                <span class="font-mono text-[11px] text-[#8a90a4]">{loads.join("/")} kg</span>
               </div>
             );
           })}
           {props.rows.length > rows.length ? (
-            <p class="mt-1 font-mono text-[10px] tracking-[0.06em] text-[#5f6377]">
+            <p class="mt-1 font-mono text-[10px] tracking-[0.06em] text-[#8a90a4]">
               + {props.rows.length - rows.length} semanas más en el export
             </p>
           ) : null}

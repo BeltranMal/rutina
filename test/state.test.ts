@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { exerciseById, slotKey } from "../src/program.ts";
-import { daysSinceExport, fromBackup, historyFor, sanitize, toBackup } from "../src/state.ts";
+import { daysSinceExport, fromBackup, historyFor, sanitize, toBackup, sessionSummary, secondsRemaining } from "../src/state.ts";
 
 const HACK = exerciseById("hack-squat")!;
 
@@ -119,4 +119,39 @@ test("historyFor devuelve solo ese ejercicio, de la semana más nueva a la más 
     [3, 1]
   );
   assert.equal(historyFor(s, other.id).length, 1);
+});
+
+test("conserva peso cero aun después de reabrir e importar", () => {
+  const state = sanitize({ week: 1, log: { [slotKey(1, HACK.id)]: { reps: [10, 8, 0], kg: [0, 5, 5] } }, weights: { [HACK.id]: 45 } });
+  assert.deepEqual(state.log[slotKey(1, HACK.id)].kg, [0, 5, 5]);
+  const backup = toBackup(state, "2026-12-27T00:00:00.000Z");
+  assert.deepEqual(fromBackup(JSON.stringify(backup)).log, state.log);
+});
+
+test("un archivo ajeno o de versión desconocida nunca se importa como historial vacío", () => {
+  for (const sample of [null, [], {}, { app: "otra", version: 2, state: { week: 1, log: {}, weights: {} } }, {app:"rutina",version:99,state:{}}, {week:4,log:{}}]) {
+    assert.throws(() => fromBackup(JSON.stringify(sample)));
+  }
+});
+
+test("resumen incluye solo series del perfil, semana y día seleccionados", () => {
+  const state = sanitize({
+    week: 2,
+    log: {
+      [slotKey(2, HACK.id)]: { reps: [10, 8, 0], kg: [0, 45, 100] },
+      [slotKey(1, HACK.id)]: { reps: [9, 9, 9], kg: [120,120,120] }
+    }
+  });
+  const stats = sessionSummary(state, HACK.day);
+  assert.equal(stats.sets, 2);
+  assert.equal(stats.reps, 18);
+  assert.equal(stats.volume, 360);
+  assert.equal(stats.finished, 0);
+  assert.equal(sessionSummary(state, "jue").sets, 0);
+});
+
+test("el descanso mide reloj real y no ticks suspendidos", () => {
+  assert.equal(secondsRemaining(100_000, 0), 100);
+  assert.equal(secondsRemaining(100_000, 50_400), 50);
+  assert.equal(secondsRemaining(100_000, 120_000), 0);
 });
