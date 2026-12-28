@@ -1,5 +1,6 @@
 // Lógica pura del estado: sin DOM, sin IndexedDB, sin Preact. Todo lo que entra
 // a la app —lo que estaba guardado, lo que se importa de un JSON— pasa por acá.
+import { normalizeCoach, type CoachProfile } from "./coach-profile.ts";
 import { PROGRAM, exerciseById, slotKey, type Exercise } from "./program.ts";
 import { allPlanExercises, normalizeInventory, normalizePlan, planExercises, type Inventory, type Plan } from "./planner.ts";
 
@@ -22,9 +23,10 @@ export type State = {
   activePlan: string | null;
   planWeeks: Record<string, number>;
   inventory: Inventory;
+  coachProfile: CoachProfile|null;
 };
 
-export const EMPTY: State = { week: 1, log: {}, weights: {}, lastExport: null, plans: {}, activePlan: null, planWeeks: {}, inventory: {} };
+export const EMPTY: State = { week: 1, log: {}, weights: {}, lastExport: null, plans: {}, activePlan: null, planWeeks: {}, inventory: {}, coachProfile:null };
 
 export function clampWeek(v: unknown): number {
   const n = Math.floor(Number(v));
@@ -108,7 +110,7 @@ export function sanitize(raw: unknown): State {
     ? src.lastExport
     : null;
 
-  return { week: clampWeek(src.week), log, weights, lastExport, plans, activePlan, planWeeks, inventory };
+  return { week: clampWeek(src.week), log, weights, lastExport, plans, activePlan, planWeeks, inventory, coachProfile:normalizeCoach(src.coachProfile) };
 }
 
 /* ------------------------------------------------------------------ */

@@ -13,7 +13,7 @@ export const GYMS = [
 export type GymId = typeof GYMS[number]["id"];
 export type Machine = { status: "confirmed" | "unavailable" | "candidate"; photo?: string; model?: string };
 export type Inventory = Record<string, Machine>;
-export type Settings = { goal: Goal; experience: Experience; days: number; minutes: number; gym: GymId; confirmedOnly: boolean };
+export type Settings = { goal: Goal; experience: Experience; days: number; minutes: number; gym: GymId; confirmedOnly: boolean; excluded?: string[] };
 export type Row = { id: string; catalogId: string; sets: number; repMin: number; repMax: number; rest: number };
 export type PlanDay = { id: string; name: string; rows: Row[] };
 export type Plan = { id: string; name: string; settings: Settings; days: PlanDay[]; createdAt: string; mode: "generated" | "manual"; provisional: boolean };
@@ -53,16 +53,18 @@ export const machineKey = (gym: GymId, id: string) => gym + "/" + id;
 export const getMachine = (inventory: Inventory, gym: GymId, id: string) => inventory[machineKey(gym,id)];
 export function available(settings: Settings, inventory: Inventory): string[] {
   return CATALOG.filter(e => {
+    if(settings.excluded?.includes(e.id))return false;
     const status = getMachine(inventory, settings.gym, e.id)?.status;
     return settings.confirmedOnly ? status === "confirmed" : status !== "unavailable";
   }).map(e => e.id);
 }
 export function rowFor(catalogId: string, id: string, settings: Settings): Row {
   const major = ["quad","ham","chest","back","shoulder"].includes(groupFor(catalogId));
-  const strength = settings.goal === "strength" && major;
-  const sets = settings.experience === "starting" || settings.minutes <= 30 ? 2 : 3;
+  const strength = settings.goal === "strength" && major && settings.experience === "trained";
+  const fitness=settings.goal==="fitness";
+  const sets = fitness || settings.experience === "starting" || settings.minutes <= 30 ? 2 : 3;
   // Inicial, no estima 1RM ni prescribe un peso arbitrario.
-  return { id, catalogId, sets, repMin: strength ? 6 : 8, repMax: strength ? 8 : major ? 12 : 15, rest: major ? 120 : 90 };
+  return { id, catalogId, sets, repMin: strength ? 6 : fitness ? 10 : 8, repMax: strength ? 8 : fitness ? 15 : major ? 12 : 15, rest: strength?150:major ? 120 : 90 };
 }
 const pick = (arr: readonly string[], ids: Set<string>, i: number) => {
   const eligible = arr.filter(x => ids.has(x));
@@ -88,7 +90,11 @@ export function generatePlan(settings: Settings, inventory: Inventory, id: strin
       if (candidate) selection.push(candidate);
       if (selection.length >= maxRows) break;
     }
-    days.push({ id:"dia-"+(i+1), name:settings.days === 4 ? i%2===0 ? "Torso" : "Piernas" : "Cuerpo completo "+(i+1), rows:selection.map((c,j)=>rowFor(c, `p-${id}-${i+1}-${j+1}`, settings)) });
+    const rows=selection.map((c,j)=>rowFor(c, `p-${id}-${i+1}-${j+1}`, settings));
+    // No prometer una sesión de 30/45 minutos que no entra ni en la estimación.
+    const day:PlanDay={id:"dia-"+(i+1),name:settings.days===4?i%2===0?"Torso":"Piernas":"Cuerpo completo "+(i+1),rows};
+    while(day.rows.length>1&&estimateMinutes(day)>settings.minutes)day.rows.pop();
+    days.push(day);
   }
   return {id,name:GOALS[settings.goal]+" · "+settings.days+" días",settings,days,createdAt,mode:"generated",provisional:days.some(d=>d.rows.some(r=>getMachine(inventory,settings.gym,r.catalogId)?.status!=="confirmed"))};
 }
@@ -126,7 +132,8 @@ export function normalizeSettings(raw: unknown): Settings {
     days: [2,3,4].includes(Number(s.days))?Number(s.days):3,
     minutes:[30,45,60,75].includes(Number(s.minutes))?Number(s.minutes):60,
     gym:GYMS.some(g=>g.id===s.gym)?s.gym!:DEFAULT_SETTINGS.gym,
-    confirmedOnly:s.confirmedOnly===true
+    confirmedOnly:s.confirmedOnly===true,
+    ...(Array.isArray(s.excluded)?{excluded:[...new Set(s.excluded.filter(id=>typeof id==="string"&&CATALOG.some(e=>e.id===id)))]}: {})
   };
 }
 const n=(v:unknown,min:number,max:number,fallback:number)=>Number.isFinite(Number(v))?Math.max(min,Math.min(max,Math.floor(Number(v)))):fallback;

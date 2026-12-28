@@ -1,3 +1,4 @@
+import { normalizeCoach, type CoachProfile } from "./coach-profile.ts";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { slotKey, type Exercise } from "./program.ts";
 import { type Plan, type Inventory } from "./planner.ts";
@@ -57,6 +58,7 @@ export type Store = {
   markExported: () => void;
   replace: (next: State) => void;
   saveTrainingPlan: (plan: Plan) => void;
+  saveCoachProfile: (profile:CoachProfile, plan?:Plan) => void;
   selectPlan: (id: string|null) => void;
   updateInventory: (inventory: Inventory) => void;
 };
@@ -179,5 +181,6 @@ export function useStore(profile: Profile): Store {
   const saveTrainingPlan = useCallback((plan: Plan)=>update(prev=>savePlan(prev,plan)),[update]);
   const selectPlan = useCallback((id: string|null)=>update(prev=>activatePlan(prev,id)),[update]);
   const updateInventory = useCallback((inventory: Inventory)=>update(prev=>({...prev,inventory:{...prev.inventory,...inventory}})),[update]);
-  return { saveTrainingPlan, selectPlan, updateInventory, setRir, state, ready, loaded: readOk.current, saveStatus, retry, logSet, setWeight, setWeek, markExported, replace };
+  const saveCoachProfile=useCallback((profile:CoachProfile, plan?:Plan)=>update(prev=>{const next={...prev,coachProfile:normalizeCoach(profile)};return plan?savePlan(next,plan):next}),[update]);
+  return { saveCoachProfile, saveTrainingPlan, selectPlan, updateInventory, setRir, state, ready, loaded: readOk.current, saveStatus, retry, logSet, setWeight, setWeek, markExported, replace };
 }

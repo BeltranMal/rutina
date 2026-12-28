@@ -12,9 +12,11 @@ import {
   type Pose
 } from "./program.ts";
 import { coach } from "./progression.ts";
+import { CoachSetup, CoachProgress, Icon } from "./coach-view.tsx";
+import { type CoachProfile } from "./coach-profile.ts";
 import { useStore, type Profile } from "./store.ts";
 import { PlannerView, EquipmentView } from "./planner-view.tsx";
-import { DEFAULT_SETTINGS, catalogIdOf, generatePlan, getMachine, planDays, planExercises, type GymId, type Plan } from "./planner.ts";
+import { DEFAULT_SETTINGS, GOALS, catalogIdOf, generatePlan, getMachine, planDays, planExercises, type GymId, type Plan } from "./planner.ts";
 import {
   daysSinceExport,
   emptyEntry,
@@ -28,7 +30,7 @@ import {
   type State
 } from "./state.ts";
 
-const ACCENT = "#c6f36d";
+const ACCENT = "#5b46ed";
 const BONE = "#d6d9e2";
 const STEEL = "#565b6d";
 
@@ -504,9 +506,9 @@ function RestTimer(props: { seconds: number; deadline: number; onDone: () => voi
   return (
     // En celular es una barra al ancho completo pegada abajo (respetando la safe
     // area del notch); desde sm vuelve a ser la píldora flotante centrada.
-    <div class="fixed inset-x-0 bottom-0 z-40 flex items-center justify-center gap-3 border-t border-[#2e3140] bg-[#16171d] px-4 pb-[max(0.625rem,env(safe-area-inset-bottom))] pt-2.5 shadow-2xl sm:inset-x-auto sm:bottom-5 sm:left-1/2 sm:-translate-x-1/2 sm:rounded-full sm:border sm:py-2.5">
+    <div class="rest-dock fixed inset-x-0 bottom-0 z-40 flex items-center justify-center gap-3 border-t border-[#dfe0ed] bg-[#ffffff] px-4 pb-[max(0.625rem,env(safe-area-inset-bottom))] pt-2.5 shadow-2xl sm:inset-x-auto sm:bottom-5 sm:left-1/2 sm:-translate-x-1/2 sm:rounded-full sm:border sm:py-2.5">
       <svg width="30" height="30" viewBox="0 0 36 36" class="flex-none">
-        <circle cx="18" cy="18" r="15" fill="none" stroke="#23252f" stroke-width="3" />
+        <circle cx="18" cy="18" r="15" fill="none" stroke="#e0e0ef" stroke-width="3" />
         <circle
           cx="18"
           cy="18"
@@ -521,13 +523,13 @@ function RestTimer(props: { seconds: number; deadline: number; onDone: () => voi
         />
       </svg>
       <div>
-        <div role="status" class={"font-mono text-[11px] uppercase tracking-[0.1em] " + (left === 0 ? "text-[#3fb98a]" : "text-[#9296a8]")}>{left === 0 ? "¡Listo para otra serie!" : "Descanso"}</div>
+        <div role="status" class={"font-mono text-[11px] uppercase tracking-[0.1em] " + (left === 0 ? "text-[#3fb98a]" : "text-[#6c708a]")}>{left === 0 ? "¡Listo para otra serie!" : "Descanso"}</div>
         <div class="min-w-[52px] text-center font-mono text-[21px] font-semibold tabular-nums">{formatRest(left)}</div>
       </div>
-      {left > 0 ? <button type="button" aria-pressed={sound} onClick={toggleSound} class="rounded-lg border border-[#2e3140] px-2 py-2 text-[11px] text-[#9296a8]">{sound ? "Sonido sí" : "Sonido no"}</button> : null}
+      {left > 0 ? <button type="button" aria-pressed={sound} onClick={toggleSound} class="rounded-lg border border-[#dfe0ed] px-2 py-2 text-[11px] text-[#6c708a]">{sound ? "Sonido sí" : "Sonido no"}</button> : null}
       <button
         type="button"
-        class="font-mono text-[11px] tracking-[0.08em] text-[#9296a8] hover:text-[#e6e8ef]"
+        class="font-mono text-[11px] tracking-[0.08em] text-[#6c708a] hover:text-[#22233c]"
         onClick={props.onDone}
       >
         {left === 0 ? "CERRAR" : "SALTAR"}
@@ -560,9 +562,9 @@ export function App() {
 }
 
 function Workout({ profile, changeProfile }: { profile: Profile; changeProfile: (next: Profile) => void }) {
-  const { state, ready, loaded, saveStatus, retry, logSet, setWeight, setRir, setWeek, markExported, replace, saveTrainingPlan, selectPlan, updateInventory } = useStore(profile);
+  const { state, ready, loaded, saveStatus, retry, logSet, setWeight, setRir, setWeek, markExported, replace, saveTrainingPlan, saveCoachProfile, selectPlan, updateInventory } = useStore(profile);
 
-  const [view,setView]=useState<"home"|"plan"|"training"|"machines">("home");
+  const [view,setView]=useState<"home"|"plan"|"training"|"machines"|"profile"|"progress">("home");
   const [gym,setGym]=useState<GymId>(DEFAULT_SETTINGS.gym);
   const [chosenDay, setDay] = useState(todayDefaultDay());
   const [openId, setOpenId] = useState<string | null>(null);
@@ -596,6 +598,7 @@ function Workout({ profile, changeProfile }: { profile: Profile; changeProfile: 
 
   const summary = sessionSummary(state, day);
   const next = list.find((ex) => doneCount(ex) < ex.sets);
+  const nextAfterCurrent=[...list.slice(list.indexOf(current)+1),...list.slice(0,list.indexOf(current))].find(ex=>doneCount(ex)<ex.sets);
   const activeName = profile === "personal" ? "Mi perfil" : "Pareja";
   function selectExercise(id: string) {
     setOpenId(id);
@@ -614,15 +617,19 @@ function Workout({ profile, changeProfile }: { profile: Profile; changeProfile: 
   }
 
   const dayInfo = days.find((d) => d.id === day)!;
+  const user=state.coachProfile;
+  const openView=(id:typeof view)=>{if(id==="machines"&&plan)setGym(plan.settings.gym);setView(id);setRest(null);window.scrollTo({top:0})};
+  const saveProfile=(p:CoachProfile,newPlan?:Plan)=>{saveCoachProfile(p,newPlan);setGym(p.settings.gym);if(newPlan){setDay("dia-1");setOpenId(null);}openView("home")};
+  const pickedSettings=user?.settings??{...DEFAULT_SETTINGS,gym};
   // On the home screen, resume the first unfinished session. A completed week
   // is not reset until the user explicitly starts a new one.
   const unfinished=days.find(d=>{const rows=planExercises(plan,d.id);return rows.some(e=>doneCount(e)<e.sets)});
   const homeDay=unfinished??days[0];
   const homeWeek=!unfinished?Math.min(520,week+1):week;
-  const homeExercises=plan||Object.keys(state.log).length?planExercises(plan,homeDay.id):planExercises(generatePlan({...DEFAULT_SETTINGS,gym},state.inventory,"preview","2026-01-01"),"dia-1");
+  const homeExercises=plan||Object.keys(state.log).length?planExercises(plan,homeDay.id):planExercises(generatePlan(pickedSettings,state.inventory,"preview","2026-01-01"),"dia-1");
   const startToday=()=>{
     if(!plan && !Object.keys(state.log).length){
-      const p=generatePlan({...DEFAULT_SETTINGS,gym},state.inventory,crypto.randomUUID().replaceAll("-",""),new Date().toISOString());
+      const p=generatePlan(pickedSettings,state.inventory,crypto.randomUUID().replaceAll("-",""),new Date().toISOString());
       saveNewPlan(p);return;
     }
     if(!unfinished)setWeek(week+1);
@@ -631,53 +638,59 @@ function Workout({ profile, changeProfile }: { profile: Profile; changeProfile: 
 
   // Sin esto se pinta la semana 1 con los pesos iniciales y salta al valor real
   // cuando resuelve IndexedDB.
-  if (!ready) return <main class="min-h-screen bg-[#08080b] p-6 text-[#9296a8]" role="status">Cargando tu rutina…</main>;
-  if (!loaded) return <main class="min-h-screen bg-[#08080b] p-6 text-[#e6e8ef]"><h1 class="text-xl font-semibold">No pudimos leer tu historial</h1><p class="my-4 text-[#9296a8]">No vamos a sobrescribirlo. Probá de nuevo.</p><button type="button" onClick={retry} class="rounded-lg bg-[#5b8cff] px-4 py-3 text-[#08080b]">Reintentar</button></main>;
+  if (!ready) return <main class="min-h-screen bg-[#f7f7fc] p-6 text-[#6c708a]" role="status">Cargando tu rutina…</main>;
+  if (!loaded) return <main class="min-h-screen bg-[#f7f7fc] p-6 text-[#22233c]"><h1 class="text-xl font-semibold">No pudimos leer tu historial</h1><p class="my-4 text-[#6c708a]">No vamos a sobrescribirlo. Probá de nuevo.</p><button type="button" onClick={retry} class="rounded-lg bg-[#5b46ed] px-4 py-3 text-[#f7f7fc]">Reintentar</button></main>;
 
   return (
-    <main class="fitness-app min-h-screen pb-36 font-sans text-[#f7f8f4] sm:pb-24">
+    <main class="fitness-app min-h-screen pb-36 font-sans sm:pb-32">
       <header class="fitness-header sticky top-0 z-20">
-        <div class="mx-auto flex max-w-[920px] items-center justify-between px-5 py-3">
-          <button class="brand" onClick={()=>{setView("home");setRest(null);window.scrollTo({top:0})}} aria-label="Inicio de Rutina">rutina<span>.</span></button>
-          <div class="flex items-center gap-3"><span role="status" class="text-[11px] text-[#a5aaa0]">{saveStatus === "saving" ? "Guardando…" : saveStatus === "saved" ? "✓ Guardado local" : "Sin guardar"}</span><DataMenu state={state} profile={profile} onReplace={replace} onExported={markExported}/></div>
+        <div class="topbar mx-auto flex max-w-[920px] items-center justify-between px-5 py-3">
+          <button class="brand" onClick={()=>openView("home")} aria-label="Inicio de Rutina"><span class="brand-mark"><Icon name="machine" size={21}/></span>rutina<span>.</span></button>
+          <div class="flex items-center gap-2"><span role="status" class="save-indicator">{saveStatus==="saving"?"Guardando…":saveStatus==="saved"?"✓ Guardado local":"Sin guardar"}</span><DataMenu state={state} profile={profile} onReplace={replace} onExported={markExported}/><button class="profile-icon" onClick={()=>openView("profile")} aria-label="Configurar entrenador"><Icon name="user" size={21}/></button></div>
         </div>
-        <div class="mx-auto flex max-w-[920px] items-center justify-between px-5 pb-3">
-          <div class="flex rounded-full bg-[#20241f] p-1" aria-label="Perfil local">
-            {(["personal","pareja"] as const).map(p=><button key={p} type="button" aria-pressed={p===profile} disabled={p!==profile&&saveStatus==="saving"} onClick={()=>{if(p===profile||saveStatus==="saving")return;if(saveStatus==="error"&&!confirm("Hay cambios sin guardar. ¿Cambiar de perfil igual?"))return;changeProfile(p)}} class={"rounded-full px-4 py-2 text-xs font-semibold "+(p===profile?"bg-[#c6f36d] text-[#18200a]":"text-[#a5aaa0]")}>{p==="personal"?"Mi perfil":"Pareja"}</button>)}
+        <div class="mx-auto flex max-w-[920px] items-center justify-between gap-2 px-5 pb-3">
+          <div class="profile-switch flex p-1" aria-label="Perfil local">
+            {(["personal","pareja"] as const).map(p=><button key={p} type="button" aria-pressed={p===profile} disabled={p!==profile&&saveStatus==="saving"} onClick={()=>{if(p===profile||saveStatus==="saving")return;if(saveStatus==="error"&&!confirm("Hay cambios sin guardar. ¿Cambiar de perfil igual?"))return;changeProfile(p)}}>{p==="personal"?"Mi perfil":"Pareja"}</button>)}
           </div>
-          {view==="training"?<details class="week-menu"><summary>Semana {week}</summary><div><button aria-label="Semana anterior" onClick={e=>{const menu=e.currentTarget.closest("details");if(menu)menu.open=false;setWeek(Math.max(1,week-1));setRest(null);setOpenId(null)}}>Anterior</button><button aria-label="Semana siguiente" onClick={e=>{const menu=e.currentTarget.closest("details");if(menu)menu.open=false;setWeek(week+1);setRest(null);setOpenId(null)}}>Siguiente</button></div></details>:<span class="text-xs text-[#a5aaa0]">Tu entrenamiento</span>}
+          {view==="training"?<details class="week-menu"><summary>Semana {week}</summary><div><button aria-label="Semana anterior" onClick={e=>{const menu=e.currentTarget.closest("details");if(menu)menu.open=false;setWeek(Math.max(1,week-1));setRest(null);setOpenId(null)}}>Anterior</button><button aria-label="Semana siguiente" onClick={e=>{const menu=e.currentTarget.closest("details");if(menu)menu.open=false;setWeek(week+1);setRest(null);setOpenId(null)}}>Siguiente</button></div></details>:<span class="save-indicator">{user?.name||"Tu entrenador personal"}</span>}
         </div>
-        <nav class="fitness-nav mx-auto max-w-[920px]" aria-label="Navegación principal">
-          {([["home","Hoy"],["plan","Mi plan"],["machines","Máquinas"]] as const).map(([id,name])=><button key={id} type="button" aria-pressed={view===id||(id==="home"&&view==="training")} onClick={()=>{if(id==="machines"&&plan)setGym(plan.settings.gym);setView(id);setRest(null);window.scrollTo({top:0})}}>{name}</button>)}
-        </nav>
         {view==="training"?<div class="fitness-days mx-auto max-w-[920px]" role="tablist">{days.map((d,i)=><button key={d.id} role="tab" aria-selected={d.id===day} onClick={()=>{setDay(d.id);setOpenId(null);setRest(null)}}>Día {i+1}</button>)}</div>:null}
       </header>
+      {view!=="profile"?<nav class="fitness-nav" aria-label="Navegación principal">
+        {([["home","Hoy","home"],["plan","Mi plan","plan"],["progress","Progreso","chart"],["machines","Máquinas","machine"]] as const).map(([id,name,icon])=><button key={id} type="button" aria-pressed={view===id||(id==="home"&&view==="training")} onClick={()=>openView(id)}><Icon name={icon}/><span>{name}</span></button>)}
+      </nav>:null}
 
-      {saveStatus === "error" ? <div role="alert" class="mx-auto mt-3 flex max-w-[1208px] flex-wrap items-center justify-between gap-2 rounded-lg border border-[#d9a441] bg-[#d9a441]/10 p-3 text-[#e6e8ef]"><span>Los últimos cambios no se guardaron. Exportá un JSON antes de cerrar.</span><button type="button" onClick={retry} class="rounded-md border px-3 py-2">Reintentar guardado</button></div> : null}
+      {saveStatus === "error" ? <div role="alert" class="mx-auto mt-3 flex max-w-[1208px] flex-wrap items-center justify-between gap-2 rounded-lg border border-[#d9a441] bg-[#d9a441]/10 p-3 text-[#22233c]"><span>Los últimos cambios no se guardaron. Exportá un JSON antes de cerrar.</span><button type="button" onClick={retry} class="rounded-md border px-3 py-2">Reintentar guardado</button></div> : null}
       <div hidden={view!=="plan"}><PlannerView key={state.activePlan??"legacy"} state={state} save={saveNewPlan} activate={activate} gym={gym} onGym={setGym} onEquipment={()=>{setView("machines");window.scrollTo({top:0})}}/></div>
       {view==="machines"? <EquipmentView inventory={state.inventory} onChange={updateInventory} gym={gym} onGym={setGym}/> : null}
-      {view==="home"?<section class="fitness-home mx-auto max-w-[760px] px-5 pt-7">
-        <div class="eyebrow">TU ENTRENAMIENTO</div>
-        <h1>Vamos a entrenar.</h1>
-        <p class="intro">{plan?plan.name:"Ganar músculo"} · {plan?plan.days.length:3} días por semana</p>
+      {view==="profile"?<CoachSetup state={state} onSave={saveProfile} onCancel={()=>openView("home")}/>:null}
+      {view==="progress"?<CoachProgress state={state} edit={()=>openView("profile")} saveWeight={p=>saveCoachProfile(p)}/>:null}
+      {view==="home"?<section class="fitness-home mx-auto max-w-[760px] px-5 pt-6">
+        <div class="micro-label">TU ENTRENADOR PERSONAL</div>
+        <h1>{user?.name?"Hola, "+user.name+".":"Vamos a entrenar."}</h1>
+        <p class="intro">{GOALS[plan?.settings.goal??pickedSettings.goal]} · {plan?.days.length??pickedSettings.days} días por semana</p>
+        {!user?<article class="welcome-coach">
+          <div class="coach-symbol"><Icon name="spark" size={25}/></div><div><div class="micro-label">HACÉLO TUYO</div><h2>Primero, conozcámonos.</h2><p>Contame tu edad, peso, objetivos y experiencia. Armamos un plan para vos, no una rutina genérica.</p></div>
+          <button class="action-main" onClick={()=>openView("profile")}>Configurar mi entrenador <Icon name="arrow"/></button>
+        </article>:<div class="coach-banner"><div class="coach-symbol"><Icon name="spark"/></div><div><strong>{plan?"Hoy, un poco mejor.":"Tu plan se adapta a vos."}</strong><p>{plan?"Elegí el peso según cómo te sentiste la última vez. Si te costó, no lo subas.":"Cuando estés listo, empezá tu plan de máquinas."}</p></div><button aria-label="Editar perfil" onClick={()=>openView("profile")}><Icon name="arrow" size={19}/></button></div>}
+        <div class="week-strip"><div><span class="micro-label">SEMANA {homeWeek}</span><b>{days.filter(d=>{const rows=planExercises(plan,d.id);return rows.length>0&&rows.every(e=>doneCount(e)>=e.sets)}).length}/{days.length} sesiones</b></div><div class="week-pills">{days.map((d,i)=>{const complete=planExercises(plan,d.id).every(e=>doneCount(e)>=e.sets);return <span class={complete?"completed":d.id===homeDay.id?"today":""} key={d.id}>{complete?<Icon name="check" size={16}/>:i+1}</span>})}</div></div>
         <div class="hero-workout">
-          <div class="eyebrow">{plan&&!unfinished?"SEMANA COMPLETADA":"PRÓXIMA SESIÓN"}</div>
+          <div class="hero-content"><div class="eyebrow">{plan&&!unfinished?"SEMANA COMPLETADA":"PRÓXIMA SESIÓN"}</div>
           <h2>{plan?homeDay.focus:"Cuerpo completo"}</h2>
-          <p>{homeExercises.length} ejercicios · Principalmente máquinas</p>
+          <p class="hero-sub"><Icon name="clock" size={15}/> {plan?.settings.minutes??pickedSettings.minutes} min <span>·</span> {homeExercises.length} ejercicios</p></div>
           <div class="hero-photos">{homeExercises.slice(0,3).map(ex=><div key={ex.id}>{ex.hasReference!==false?<img src={import.meta.env.BASE_URL+"ref/"+catalogIdOf(ex)+"-0.webp"} alt={ex.name}/>:<span>{ex.name}</span>}</div>)}</div>
-          <button class="action-main" onClick={startToday}>{plan&&!unfinished?"Empezar nueva semana":plan?"Continuar entrenamiento":"Empezar entrenamiento"} <span>→</span></button>
+          <button class="action-main" onClick={startToday}>{plan&&!unfinished?"Empezar nueva semana":plan&&Object.keys(state.log).some(k=>k.includes(":p-"+plan.id+"-"))?"Continuar entrenamiento":"Empezar entrenamiento"} <Icon name="arrow"/></button>
         </div>
-        <p class="intro">Seguí las fotos, hacé las repeticiones y registrá cada serie.</p>
-        <h2 class="section-title">Lo que vas a hacer</h2>
-        <div class="exercise-list">{homeExercises.map((e,i)=><div class="exercise-row" key={e.id}>{e.hasReference!==false?<img src={import.meta.env.BASE_URL+"ref/"+catalogIdOf(e)+"-0.webp"} alt=""/>:<div class="photo-placeholder">{i+1}</div>}<div><strong>{e.name}</strong><small>{e.sets} series de {coach(e,kgFor(e),earlierFor(e,homeWeek)).reps} repeticiones</small></div><span>{i+1}</span></div>)}</div>
+        <div class="section-head"><h2 class="section-title">Lo que vas a hacer</h2><button class="text-link" onClick={()=>openView("plan")}>Ver plan</button></div>
+        <div class="exercise-list">{homeExercises.map((e,i)=><div class="exercise-row" key={e.id}>{e.hasReference!==false?<img src={import.meta.env.BASE_URL+"ref/"+catalogIdOf(e)+"-0.webp"} alt=""/>:<div class="photo-placeholder">{i+1}</div>}<div><strong>{e.name}</strong><small>{e.sets} series de {coach(e,kgFor(e),earlierFor(e,homeWeek)).reps} repeticiones</small></div><span>{String(i+1).padStart(2,"0")}</span></div>)}</div>
         <p class="intro text-xs mt-4">Las fotos son referencias generales. Confirmá las máquinas disponibles en tu gimnasio.</p>
-        <button class="secondary-action mt-5" onClick={()=>setView("plan")}>Cambiar o crear mi rutina</button>
+        <button class="secondary-action mt-5" onClick={()=>openView("plan")}>Cambiar o crear mi rutina</button>
       </section>:null}
       {view==="training"? <>
       <section class="mx-auto max-w-[920px] px-5 pt-5" aria-label="Resumen del entrenamiento">
         <div class="flex items-center justify-between gap-3"><div><div class="eyebrow">{dayInfo.name} · {activeName}</div><h1 class="training-heading">{summary.total>0&&summary.sets===summary.total?"¡Terminaste!":dayInfo.focus}</h1></div><span class="progress-pill">{summary.finished} de {summary.exercises}</span></div>
-        <div aria-label="Series completadas" role="progressbar" aria-valuenow={summary.sets} aria-valuemax={summary.total} aria-valuemin={0} class="my-3 h-2 overflow-hidden rounded-full bg-[#343b2e]"><div class="h-full rounded-full bg-[#c6f36d]" style={{width:(summary.total?100*summary.sets/summary.total:0)+"%"}}/></div>
-        <div class="flex items-center justify-between text-xs text-[#a5aaa0]"><span>{summary.sets} de {summary.total} series hechas</span><button class="underline" onClick={()=>setView("home")}>Ver inicio</button></div>
+        <div aria-label="Series completadas" role="progressbar" aria-valuenow={summary.sets} aria-valuemax={summary.total} aria-valuemin={0} class="my-3 h-2 overflow-hidden rounded-full bg-[#e1dffd]"><div class="h-full rounded-full bg-[#5b46ed]" style={{width:(summary.total?100*summary.sets/summary.total:0)+"%"}}/></div>
+        <div class="flex items-center justify-between text-xs text-[#6c708a]"><span>{summary.sets} de {summary.total} series hechas</span><button class="underline" onClick={()=>setView("home")}>Ver inicio</button></div>
       </section>
       <div class="mx-auto grid max-w-[920px] gap-4 px-5 py-5 md:grid-cols-[260px_1fr] md:items-start">
         <details class="session-list">
@@ -696,7 +709,7 @@ function Workout({ profile, changeProfile }: { profile: Profile; changeProfile: 
             onLog={onLog}
             onWeight={(kg) => setWeight(current.id, kg)}
             onRir={(idx,rir)=>setRir(current,idx,rir)}
-            nextExercise={next && next.id !== current.id ? next : undefined}
+            nextExercise={nextAfterCurrent??(next&&next.id!==current.id?next:undefined)}
             onNext={selectExercise}
             machine={plan?getMachine(state.inventory,plan.settings.gym,catalogIdOf(current)):undefined}
           />
@@ -704,9 +717,9 @@ function Workout({ profile, changeProfile }: { profile: Profile; changeProfile: 
         </div>
       </div>
 
-      <p class="mx-auto max-w-[1240px] px-5 pb-10 text-[12px] leading-relaxed text-[#8a90a4]">
-        <b class="font-medium text-[#9296a8]">Progresión doble.</b> La próxima sesión se ajusta según tus repeticiones y cómo te sentiste. Si terminás con margen, sumás repeticiones y después probás un aumento pequeño de peso.{" "}
-        <b class="font-medium text-[#9296a8]">Calentá 5–8 min</b> antes de cada sesión y hacé 2 series de aproximación
+      <p class="mx-auto max-w-[1240px] px-5 pb-10 text-[12px] leading-relaxed text-[#6c708a]">
+        <b class="font-medium text-[#6c708a]">Progresión doble.</b> La próxima sesión se ajusta según tus repeticiones y cómo te sentiste. Si terminás con margen, sumás repeticiones y después probás un aumento pequeño de peso.{" "}
+        <b class="font-medium text-[#6c708a]">Calentá 5–8 min</b> antes de cada sesión y hacé 2 series de aproximación
         con poco peso en el primer ejercicio pesado del día.
       </p>
 
@@ -749,15 +762,16 @@ function Detail(props: {
         <p>{advice.detail}</p>
         {advice.suggestedKg!==undefined&&nextIndex===0?<button class="secondary-action mt-3" onClick={()=>props.onWeight(advice.suggestedKg!)}>Probar {advice.suggestedKg} kg</button>:null}
       </div>:null}
+      {nextIndex>=0?<button class="quick-log" onClick={()=>logRef.current?.scrollIntoView({block:"start",behavior:"smooth"})}>Ir a registrar mi serie <Icon name="arrow" size={17}/></button>:null}
     </div>
     {props.machine?.photo?<figure class="machine-real"><img src={props.machine.photo} alt="Tu máquina del gimnasio"/><figcaption>Tu máquina{props.machine.model?" · "+props.machine.model:""}</figcaption></figure>:null}
     <div class="visual-guide">
       <h3>Así se hace</h3>
       {ex.hasReference!==false?<><div class="movement-pair">{[0,1].map(n=><figure key={n}><img src={import.meta.env.BASE_URL+"ref/"+catalogIdOf(ex)+"-"+n+".webp"} alt={ex.name+" — "+ex.labels[n]} width={640} height={640}/><figcaption>{n===0?"1. Posición inicial":"2. Movimiento"}</figcaption></figure>)}</div><p class="caption">Fotos orientativas; el modelo de tu gimnasio puede variar.</p><details class="animation-toggle"><summary>Ver movimiento animado</summary><MovementStage ex={ex}/></details></>:<p class="caption">Todavía no hay foto de referencia para esta variante. Mirá la explicación y la placa de la máquina.</p>}
-      <div class="setup"><strong>Preparación</strong><p>{ex.setup}</p></div>
+      <details class="technique-details"><summary>Cómo ajustar la máquina y hacer el movimiento</summary><div class="setup"><strong>Preparación</strong><p>{ex.setup}</p></div>
       <ol class="cue-list">{ex.cues.map((c,i)=><li key={c}><span>{i+1}</span>{c}</li>)}</ol>
-      <p class="avoid"><strong>Evitá:</strong> {ex.error}</p>
-      <button class="secondary-action mt-4" onClick={()=>logRef.current?.scrollIntoView({block:"start",behavior:"smooth"})}>Ir a registrar mi serie</button>
+      <p class="avoid"><strong>Evitá:</strong> {ex.error}</p></details>
+
     </div>
     <div class="log-panel scroll-mt-48" ref={logRef}>
       <h3>{nextIndex<0?"¡Ejercicio completado!":"Serie "+(nextIndex+1)+" de "+ex.sets}</h3>
@@ -773,6 +787,7 @@ function Detail(props: {
       <label class="field-label" for="actual-reps">Repeticiones que hiciste</label>
       <div class="stepper"><button aria-label="Una repetición menos" onClick={()=>setActual(v=>Math.max(1,v-1))}>−</button><div><input id="actual-reps" aria-label="Repeticiones que hiciste" type="number" min={1} max={300} value={actual} onInput={e=>setActual(Math.max(1,Math.min(300,Math.floor(Number(e.currentTarget.value)||1))))}/><span>reps</span></div><button aria-label="Una repetición más" onClick={()=>setActual(v=>Math.min(300,v+1))}>+</button></div>
       <button class="action-main mt-4" onClick={()=>props.onLog(ex,nextIndex,actual)}>Registrar serie <span>✓</span></button></>:props.nextExercise?<button class="action-main mt-4" onClick={()=>props.onNext(props.nextExercise!.id)}>Siguiente ejercicio <span>→</span></button>:<p class="coach-note">Revisá tu sesión o volvé al inicio.</p>}
+      {nextIndex>=0&&props.nextExercise?<button class="text-link mt-3" onClick={()=>props.onNext(props.nextExercise!.id)}>Máquina ocupada · dejar para después</button>:null}
       {reps.some(v=>v>0)?<details class="completed-details"><summary>Series registradas ({reps.filter(v=>v>0).length})</summary>{reps.map((v,i)=>v>0?<div class="completed-row" key={i}><div><strong>Serie {i+1}</strong><small>{v} reps · {entry.kg[i]} kg</small><label class="caption">¿Cuántas más podías hacer? <select aria-label={"Repeticiones en reserva serie "+(i+1)} value={entry.rir?.[i]??""} onChange={e=>props.onRir(i,e.currentTarget.value===""?null:Number(e.currentTarget.value))}><option value="">Opcional</option>{[0,1,2,3,4,5].map(n=><option key={n} value={n}>{n===5?"5+":n}</option>)}</select></label></div><button onClick={()=>props.onLog(ex,i,0)}>Deshacer</button></div>:null)}</details>:null}
     </div>
     <History rows={props.history}/>
@@ -835,7 +850,7 @@ function DataMenu(props: { state: State; profile: Profile; onReplace: (next: Sta
     <div class="relative">
       <button
         type="button"
-        class="rounded border border-[#2e3140] px-2 py-1 font-mono text-[10px] tracking-[0.08em] text-[#9296a8] hover:border-[#5b8cff] hover:text-[#5b8cff]"
+        class="rounded border border-[#dfe0ed] px-2 py-1 font-mono text-[10px] tracking-[0.08em] text-[#6c708a] hover:border-[#5b46ed] hover:text-[#5b46ed]"
         aria-expanded={open}
         onClick={() => setOpen(!open)}
       >
@@ -846,9 +861,9 @@ function DataMenu(props: { state: State; profile: Profile; onReplace: (next: Sta
       {open ? (
         <>
           <button type="button" class="fixed inset-0 z-30 cursor-default" aria-label="Cerrar" onClick={() => setOpen(false)} />
-          <div role="dialog" aria-label="Datos del perfil" class="absolute right-0 z-40 mt-2 w-64 rounded-lg border border-[#2e3140] bg-[#16171d] p-3 shadow-2xl">
-            <div class="mb-3 flex items-center justify-between"><b class="text-[13px]">{props.profile === "personal" ? "Mi perfil" : "Pareja"}</b><button type="button" aria-label="Cerrar datos" class="rounded border border-[#2e3140] px-2 py-1 text-[#9296a8]" onClick={() => setOpen(false)}>×</button></div>
-            <p class={"mb-2.5 text-[11.5px] leading-relaxed " + (stale ? "text-[#d9a441]" : "text-[#8a90a4]")}>
+          <div role="dialog" aria-label="Datos del perfil" class="absolute right-0 z-40 mt-2 w-64 rounded-lg border border-[#dfe0ed] bg-[#ffffff] p-3 shadow-2xl">
+            <div class="mb-3 flex items-center justify-between"><b class="text-[13px]">{props.profile === "personal" ? "Mi perfil" : "Pareja"}</b><button type="button" aria-label="Cerrar datos" class="rounded border border-[#dfe0ed] px-2 py-1 text-[#6c708a]" onClick={() => setOpen(false)}>×</button></div>
+            <p class={"mb-2.5 text-[11.5px] leading-relaxed " + (stale ? "text-[#d9a441]" : "text-[#6c708a]")}>
               {stale
                 ? days === null
                   ? "Todavía no exportaste nunca. Si se borran los datos del sitio, se pierde el historial."
@@ -857,14 +872,14 @@ function DataMenu(props: { state: State; profile: Profile; onReplace: (next: Sta
             </p>
             <button
               type="button"
-              class="mb-1.5 w-full rounded-md border border-[#2e3140] px-2.5 py-2 text-left font-mono text-[11px] tracking-[0.06em] text-[#9296a8] hover:border-[#5b8cff] hover:text-[#5b8cff]"
+              class="mb-1.5 w-full rounded-md border border-[#dfe0ed] px-2.5 py-2 text-left font-mono text-[11px] tracking-[0.06em] text-[#6c708a] hover:border-[#5b46ed] hover:text-[#5b46ed]"
               onClick={onExport}
             >
               EXPORTAR JSON
             </button>
             <button
               type="button"
-              class="w-full rounded-md border border-[#2e3140] px-2.5 py-2 text-left font-mono text-[11px] tracking-[0.06em] text-[#9296a8] hover:border-[#5b8cff] hover:text-[#5b8cff]"
+              class="w-full rounded-md border border-[#dfe0ed] px-2.5 py-2 text-left font-mono text-[11px] tracking-[0.06em] text-[#6c708a] hover:border-[#5b46ed] hover:text-[#5b46ed]"
               onClick={() => file.current?.click()}
             >
               IMPORTAR JSON
@@ -909,15 +924,15 @@ function History(props: { rows: { week: number; entry: SetEntry }[] }) {
   if (rows.length === 0) return null;
 
   return (
-    <div class="border-b border-[#23252f] px-5 py-4">
+    <div class="border-b border-[#e0e0ef] px-5 py-4">
       <button
         type="button"
-        class="flex w-full items-center justify-between font-mono text-[9.5px] uppercase tracking-[0.16em] text-[#8a90a4] hover:text-[#9296a8]"
+        class="flex w-full items-center justify-between font-mono text-[9.5px] uppercase tracking-[0.16em] text-[#6c708a] hover:text-[#6c708a]"
         aria-expanded={open}
         onClick={() => setOpen(!open)}
       >
         <span>
-          Historial <span class="text-[#9296a8]">{props.rows.length}</span>{" "}
+          Historial <span class="text-[#6c708a]">{props.rows.length}</span>{" "}
           {props.rows.length === 1 ? "semana" : "semanas"}
         </span>
         <span class="text-[13px] leading-none">{open ? "−" : "+"}</span>
@@ -933,18 +948,18 @@ function History(props: { rows: { week: number; entry: SetEntry }[] }) {
             return (
               <div
                 key={row.week}
-                class="grid grid-cols-[64px_1fr_auto] items-baseline gap-2 rounded-lg border border-[#23252f] bg-[#16171d] px-2.5 py-2"
+                class="grid grid-cols-[64px_1fr_auto] items-baseline gap-2 rounded-lg border border-[#e0e0ef] bg-[#ffffff] px-2.5 py-2"
               >
-                <span class="font-mono text-[10px] uppercase tracking-[0.08em] text-[#8a90a4]">
+                <span class="font-mono text-[10px] uppercase tracking-[0.08em] text-[#6c708a]">
                   Sem {row.week}
                 </span>
-                <span class="font-mono text-[12px] text-[#9296a8]">{done.join(" · ")}</span>
-                <span class="font-mono text-[11px] text-[#8a90a4]">{loads.join("/")} kg</span>
+                <span class="font-mono text-[12px] text-[#6c708a]">{done.join(" · ")}</span>
+                <span class="font-mono text-[11px] text-[#6c708a]">{loads.join("/")} kg</span>
               </div>
             );
           })}
           {props.rows.length > rows.length ? (
-            <p class="mt-1 font-mono text-[10px] tracking-[0.06em] text-[#8a90a4]">
+            <p class="mt-1 font-mono text-[10px] tracking-[0.06em] text-[#6c708a]">
               + {props.rows.length - rows.length} semanas más en el export
             </p>
           ) : null}
