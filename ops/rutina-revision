@@ -1,0 +1,16 @@
+#!/bin/sh
+# Pide la revisión semanal a Copilot y la guarda. Ver docs/revision.md
+set -eu
+umask 077
+container=${RUTINA_CONTAINER:-rutina}
+copilot=${RUTINA_COPILOT:-$HOME/.local/bin/copilot}
+dir=$(mktemp -d)
+trap 'rm -rf "$dir"' EXIT
+cd "$dir"
+docker exec "$container" node server/revision.mjs pedido > pedido
+[ -s pedido ] || { echo "Nada para revisar."; exit 0; }
+mkdir vacio && cd vacio
+# Sin herramientas: solo puede contestar texto. El pedido no se escribe en los logs.
+timeout 300 "$copilot" -s -p "$(cat ../pedido)" --available-tools= --disable-builtin-mcps --no-custom-instructions --no-ask-user --sync-session=off > ../respuesta < /dev/null
+docker exec -i "$container" node server/revision.mjs guardar < ../respuesta
+echo "Revisión guardada."

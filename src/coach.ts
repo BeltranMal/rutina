@@ -17,7 +17,9 @@ export type Advice = {
   key: string;
   title: string;
   text: string;
-  items?: { name: string; note: string }[];
+  items?: { name: string; note: string; why?: string }[];
+  links?: { label: string; url: string }[];
+  foot?: string;
   options: { label: string; apply: Apply }[];
 };
 
@@ -31,14 +33,14 @@ const list = (names: string[]) => (names.length > 1 ? names.slice(0, -1).join(",
 
 /* ---- Cambios a la rutina ---- */
 
-function edit(state: State, now: number, id: string, change: (plan: Plan) => void): State {
+export function edit(state: State, now: number, id: string, change: (plan: Plan) => void): State {
   const plan = currentPlan(state);
   if (!plan) return state;
   const next = clonePlan(plan, id, iso(now));
   change(next);
   return adoptPlan(state, next, now);
 }
-const swapRow = (r: Row, to: string, plan: Plan): Row => {
+export const swapRow = (r: Row, to: string, plan: Plan): Row => {
   const same = isIsolation(r.catalogId) === isIsolation(to) && !catalogById(to)?.timed && !catalogById(r.catalogId)?.timed;
   return { ...(same ? { ...r, catalogId: to } : { ...rowFor(to, r.id, plan.settings), sets: r.sets }), name: undefined };
 };
@@ -47,10 +49,10 @@ export const replaceExercise = (from: string, to: string): Apply => (state, now,
 
 /** Piden técnica o fuerza previa: de una máquina no se pasa a estos por consejo de la app. */
 const DEMANDING = new Set(["sentadilla-barra", "press-banca", "peso-muerto-rumano", "dominadas"]);
-/** Otra forma de trabajar lo mismo: mismo músculo, que no esté ya ese día y parecida de difícil. */
-export function alternative(state: State, from: string, avoid: string[] = []): Exercise | null {
+/** Otras formas de trabajar lo mismo, la más parecida primero: mismo músculo, que no estén ya ese día y parecidas de difíciles. */
+export function alternatives(state: State, from: string, avoid: string[] = []): Exercise[] {
   const plan = currentPlan(state), ex = catalogById(from);
-  if (!plan || !ex) return null;
+  if (!plan || !ex) return [];
   const near = new Set(plan.days.filter((d) => d.rows.some((r) => r.catalogId === from)).flatMap((d) => d.rows.map((r) => r.catalogId)));
   const week = new Set(allPlanExercises(plan).map(catalogIdOf));
   const options = available(plan.settings, state.inventory).filter((id) => {
@@ -61,9 +63,9 @@ export function alternative(state: State, from: string, avoid: string[] = []): E
     const other = catalogById(id)!;
     return (isIsolation(id) === isIsolation(from) ? 16 : 0) + (!!other.free === !!ex.free ? 8 : 0) + 2 * ex.primary.filter((m) => other.primary.includes(m)).length + (week.has(id) ? 0 : 1);
   };
-  const best = options.sort((a, b) => score(b) - score(a))[0];
-  return best ? catalogById(best)! : null;
+  return options.sort((a, b) => score(b) - score(a)).map((id) => catalogById(id)!);
 }
+export const alternative = (state: State, from: string, avoid: string[] = []): Exercise | null => alternatives(state, from, avoid)[0] ?? null;
 
 /** Una serie más donde trabaje directo ese músculo, si entra en el tiempo. */
 function roomFor(state: State, plan: Plan, muscles: string[], now: number): Row | null {
@@ -74,8 +76,8 @@ function roomFor(state: State, plan: Plan, muscles: string[], now: number): Row 
   }));
   return rows.sort((a, b) => a.sets - b.sets)[0] ?? null;
 }
-const ceiling = (plan: Plan, name: string) => weeklyTarget(plan.settings)[name] + 4;
-const addSet = (rowIds: string[]): Apply => (state, now, id) => {
+export const ceiling = (plan: Plan, name: string) => weeklyTarget(plan.settings)[name] + 4;
+export const addSet = (rowIds: string[]): Apply => (state, now, id) => {
   const plan = currentPlan(state);
   const spots = plan?.days.flatMap((d, i) => d.rows.flatMap((r, j) => (rowIds.includes(r.id) ? [[i, j]] : []))) ?? [];
   return edit(state, now, id, (next) => { for (const [i, j] of spots) next.days[i].rows[j].sets++; });
@@ -154,7 +156,7 @@ function lightWeek(state: State, index: HistoryIndex, plan: Plan, now: number): 
   if (down.length < 2) return null;
   return {
     key: "liviana", title: "Venís rindiendo menos",
-    text: `En las últimas dos sesiones te salieron bastantes menos repeticiones en ${list(down.slice(0, 3).map((e) => e.name.toLowerCase()))}. Suele ser cansancio, poco sueño o mucho estrés. Una semana con la mitad de las series ayuda a descansar sin cortar.`,
+    text: `En las últimas dos sesiones te salieron bastantes menos repeticiones en ${list(down.slice(0, 3).map((e) => e.name.toLowerCase()))}. Puede ser cansancio, poco sueño o estrés. Podés probar una semana con la mitad de las series y ver si volvés mejor: no está demostrado que ayude, pero en una semana tampoco se pierde músculo.`,
     options: [{ label: "Hacer una semana liviana", apply: (s, n) => mark(s, "liviana:" + localDay(n), n) }, later("Estoy bien, sigo igual", "liviana")]
   };
 }
@@ -167,7 +169,7 @@ function rebuilt(state: State, plan: Plan, now: number): Advice | null {
   const old = new Map(plannedVolume(plan).map((v) => [v.name, v.sets]));
   const show = (n: number) => String(n).replace(".", ",");
   return {
-    key: "propuesta", title: "Tengo una versión mejor de tu rutina",
+    key: "propuesta", title: "Cambiaron las reglas: hay otra versión de tu rutina",
     text: "Reparte las series de la semana según lo que necesita cada músculo. Tus pesos y tu historial siguen igual.",
     items: plannedVolume(fresh).filter((v) => v.sets !== old.get(v.name)).map((v) => ({ name: v.name, note: `${show(old.get(v.name)!)} → ${show(v.sets)} series` })),
     options: [
@@ -214,7 +216,7 @@ function plateau(state: State, index: HistoryIndex, plan: Plan, now: number): Ad
     if (!other && !row) continue;
     return {
       key, title: `${ex.name} se trabó de nuevo`,
-      text: "Ya bajamos una vez, volviste y quedó en el mismo lugar. Repetir lo mismo no lo va a destrabar.",
+      text: "Ya bajamos una vez, volviste y quedó en el mismo lugar. Podés probar otra variante o seguir un tiempo más.",
       options: [
         ...(other ? [{ label: `Probar ${other.name.toLowerCase()}`, apply: ((s, n, pid) => mark(replaceExercise(id, other.id)(s, n, pid), "no:" + key, n)) as Apply }] : []),
         ...(row ? [{ label: `Sumar una serie de ${muscle.toLowerCase()}`, apply: ((s, n, pid) => mark(addSet([row.id])(s, n, pid), "no:" + key, n)) as Apply }] : []),
@@ -249,12 +251,13 @@ function volume(state: State, plan: Plan, now: number): Advice | null {
   };
 }
 
-export function advise(state: State, now: number, index = indexHistory(state)): Advice | null {
+/** `weekly` es la revisión de la semana, si el servidor tiene una. */
+export function advise(state: State, now: number, index = indexHistory(state), weekly: Advice | null = null): Advice | null {
   const plan = currentPlan(state);
   if (!plan) return null;
   const hurt = pain(state, plan, now);
   if (hurt || isLight(state, now)) return hurt;
-  return lightWeek(state, index, plan, now) ?? rebuilt(state, plan, now) ?? review(state, index, plan, now) ?? plateau(state, index, plan, now) ?? volume(state, plan, now);
+  return lightWeek(state, index, plan, now) ?? weekly ?? rebuilt(state, plan, now) ?? review(state, index, plan, now) ?? plateau(state, index, plan, now) ?? volume(state, plan, now);
 }
 
 /* ---- Durante la sesión ---- */

@@ -1,0 +1,7 @@
+[Unit]
+Description=Revisión semanal de Rutina con Copilot
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/rutina-revision
+TimeoutStartSec=6min

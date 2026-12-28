@@ -2,6 +2,7 @@ import { useState } from "preact/hooks";
 import { dayStatus, localDay, weekdaysOf } from "./history.ts";
 import { gymById } from "./gyms.ts";
 import { CATALOG, CUSTOM_KINDS, GOALS, GROUP_LABEL, allPlanExercises, available, catalogById, clonePlan, estimateMinutes, generatePlan, groupFor, plannedVolume, planDays, planExercises, registerCustom, rowFor, DEFAULT_SETTINGS, type CustomKind, type Plan, type PlanDay, type Row } from "./planner.ts";
+import { SOURCES } from "./evidence.ts";
 import type { Exercise } from "./program.ts";
 import { currentPlan } from "./state.ts";
 import type { Store } from "./store.ts";
@@ -82,12 +83,12 @@ function Why({ plan }: { plan: Plan }) {
   return (
     <details class="how-built"><summary>Por qué esta rutina</summary>
       <p>{plan.mode === "manual" ? "Esta la armaste o la ajustaste vos. Estas son las reglas que uso cuando propongo una con tus respuestas." : "Sale de reglas fijas y de lo que respondiste. No la inventa una IA: con las mismas respuestas, te propongo lo mismo."}</p>
-      <dl>{reasons(plan).map((r) => <div key={r.title}><dt>{r.title}</dt><dd>{r.text} <em>{r.basis === "evidencia" ? "Con respaldo de estudios." : "Criterio de la app."}</em></dd></div>)}</dl>
+      <dl>{reasons(plan).map((r) => <div key={r.title}><dt>{r.title}</dt><dd>{r.text} <em>{r.basis === "evidencia" ? "Con respaldo de estudios" : "Criterio de la app"}{r.sources ? <>: {r.sources.map((s, i) => <>{i ? ", " : ""}<a key={s} href={SOURCES[s][1]} target="_blank" rel="noreferrer">{SOURCES[s][0]}</a></>)}</> : null}.</em></dd></div>)}</dl>
       <h3>Series por semana en esta rutina</h3>
       <ul class="tally">{plannedVolume(plan).filter((v) => v.sets > 0).map((v) => <li key={v.name}>{v.name} <b>{String(v.sets).replace(".", ",")}</b></li>)}</ul>
       <p class="quiet">Para ganar músculo la referencia es 10 por músculo. Con menos también se avanza, sobre todo al empezar. Si un músculo solo ayuda, cuenta media serie.</p>
       {missing.length ? <p class="quiet">No trabaja: {missing.map((g) => GROUP_LABEL[g].toLowerCase()).join(", ")}.</p> : null}
-      <p class="quiet">Tu edad, altura y peso no cambian la rutina. Los kilos salen de lo que registrás. Fuentes: <a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC12965823/" target="_blank" rel="noreferrer">guía ACSM 2026</a> y <a href="https://doi.org/10.1007/s40279-025-02344-w" target="_blank" rel="noreferrer">Pelland 2026</a>.</p>
+      <p class="quiet">Tu edad, altura y peso no cambian la rutina. Los kilos salen de lo que registrás.</p>
     </details>
   );
 }

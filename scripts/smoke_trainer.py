@@ -42,7 +42,7 @@ def shot(a, name):
 
 
 def consejos():
-    for mode, title, accept in [("volumen", "Cuatro semanas seguidas", "Sumar"), ("revision", "Pasaron ocho semanas", "Hacer"), ("vieja", "Tengo una versión mejor", "Usar la nueva")]:
+    for mode, title, accept in [("volumen", "Cuatro semanas seguidas", "Sumar"), ("revision", "Pasaron ocho semanas", "Hacer"), ("vieja", "Cambiaron las reglas", "Usar la nueva")]:
         with app() as a:
             opened(a, mode)
             card = a.page.get_by_role("complementary", name="Consejo del entrenador")

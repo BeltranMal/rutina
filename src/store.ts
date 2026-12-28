@@ -4,7 +4,8 @@ import { slotKey, type Exercise } from "./program.ts";
 import { type Plan, type Inventory } from "./planner.ts";
 import { adoptPlan } from "./history.ts";
 import { BLANK, merge, same } from "./merge.ts";
-import { STATE_VERSION, customServer, pull, push, saveServer, type Remote, type SyncBase, type SyncStatus } from "./sync.ts";
+import { STATE_VERSION, customServer, pull, pullReview, push, saveServer, type Remote, type SyncBase, type SyncStatus } from "./sync.ts";
+import type { Review } from "./review.ts";
 import {
   EMPTY,
   clampKg,
@@ -55,6 +56,8 @@ export type Store = {
   saveStatus: "saving" | "saved" | "error";
   retry: () => void;
   sync: { status: SyncStatus; savedAt: string | null; now: () => void; connect: (server: string) => Promise<void> };
+  /** Revisión semanal del servidor, si hay. */
+  review: Review | null;
   logSet: (ex: Exercise, setIndex: number, reps: number, kg: number, rir: number | null) => void;
   startSession: (week: number) => void;
   closeSession: (key: string) => void;
@@ -81,6 +84,8 @@ export function useStore(profile: Profile): Store {
   // Si no pudimos leer, no pisar un historial posiblemente existente con el vacío.
   const readOk = useRef(false);
   const [sync, setSync] = useState<{ status: SyncStatus; savedAt: string | null }>({ status: "off", savedAt: null });
+  const [review, setReview] = useState<Review | null>(null);
+  const reviewAt = useRef(0);
   const agreed = useRef<SyncBase | null>(null);
   const syncing = useRef(false);
   const again = useRef(false);
@@ -163,6 +168,8 @@ export function useStore(profile: Profile): Store {
           persist(latest.current, agreed.current);
         }
         setSync({ status: "saved", savedAt });
+        // Una vez por hora alcanza: cambia una vez por semana.
+        if (Date.now() - reviewAt.current > 3_600_000) { reviewAt.current = Date.now(); void pullReview(profile).then((r) => { if (alive.current && r) setReview(r); }); }
         return;
       }
       throw new Error("Demasiados cambios a la vez");
@@ -190,6 +197,7 @@ export function useStore(profile: Profile): Store {
     else if (agreed.current) { agreed.current = null; persist(latest.current, null); }
     saveServer(server);
     setSync({ status: "off", savedAt: null });
+    reviewAt.current = 0;
     await runSync();
   }, [persist, profile, runSync]);
 
@@ -258,5 +266,5 @@ export function useStore(profile: Profile): Store {
   const selectPlan = useCallback((id: string|null)=>update(prev=>activatePlan(prev,id)),[update]);
   const updateInventory = useCallback((inventory: Inventory)=>update(prev=>({...prev,inventory:{...prev.inventory,...inventory}})),[update]);
   const saveCoachProfile=useCallback((profile:CoachProfile, plan?:Plan)=>update(prev=>{const next={...prev,coachProfile:normalizeCoach(profile)};return plan?savePlan(next,plan):next}),[update]);
-  return { sync: { ...sync, now: () => void runSync(), connect }, saveCoachProfile, saveTrainingPlan, selectPlan, updateInventory, state, ready, loaded: readOk.current, saveStatus, retry, logSet, startSession, closeSession, reopenSession, swapExercise, apply: update, markExported, replace };
+  return { sync: { ...sync, now: () => void runSync(), connect }, review, saveCoachProfile, saveTrainingPlan, selectPlan, updateInventory, state, ready, loaded: readOk.current, saveStatus, retry, logSet, startSession, closeSession, reopenSession, swapExercise, apply: update, markExported, replace };
 }

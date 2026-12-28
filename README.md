@@ -21,6 +21,8 @@ una base SQLite tuya y se comparten entre dispositivos ([`docs/servidor.md`](doc
 - **Progresión.** Doble progresión según tu esfuerzo; reglas y fuentes en
   [`docs/progresion.md`](docs/progresion.md). El historial es **por ejercicio y
   sede**, no por fila del plan: editar o cambiar de rutina no lo reinicia.
+- **Revisión semanal.** Opcional, con servidor propio: Copilot mira tus series y propone
+  hasta dos cambios, dentro de límites fijos, que aceptás o no ([`docs/revision.md`](docs/revision.md)).
 - **Progreso.** Días entrenados, marcas por ejercicio, series semanales por músculo y
   peso corporal.
 - **Rutina.** La app propone una con reglas fijas según objetivo, experiencia, días y
@@ -70,8 +72,11 @@ Push a `main` construye y publica en GitHub Pages (`.github/workflows/deploy.yml
 | `src/state.ts` | Estado: saneado, migraciones y copias. Puro. |
 | `src/store.ts` | El mismo estado, guardado en IndexedDB y sincronizado. |
 | `src/merge.ts` | Mezcla de lo que cambiaron dos dispositivos. Puro. |
+| `src/evidence.ts` | Qué dicen los estudios, con sus enlaces. |
+| `src/review.ts` | Revisión semanal: el pedido a la IA y qué se acepta de su respuesta. Puro. |
 | `src/why.ts` | Explicación de la rutina propuesta. Puro. |
 | `server/index.mjs` | Servidor opcional: sirve la app y guarda en SQLite. |
+| `server/revision.mjs`, `ops/` | Revisión semanal en el servidor y su tarea programada. |
 | `src/app.tsx` y `src/*-view.tsx` | Navegación (por hash) y una vista por pantalla. |
 | `src/exercises3d.ts` | Los 37 modelos 3D: la pose en cada punto del recorrido y la máquina. |
 | `src/body-pose.ts` | De manos, pies y tronco a la rotación de cada hueso. Puro. |

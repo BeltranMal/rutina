@@ -260,6 +260,7 @@ input[type=checkbox] { width: 22px; height: 22px; flex: none; accent-color: var(
 .proposal, .with-mascot { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
 .proposal .mascot, .with-mascot .mascot { flex: none; width: 112px; min-height: 0; height: 108px; margin: 0; }
 .proposal p { margin-top: 8px; color: var(--soft); }
+.advice li small { display: block; font-weight: 400; color: var(--soft); }
 .how-built { margin-top: 4px; border-block: 1px solid var(--line); }
 .how-built dl { margin-top: 14px; display: grid; gap: 14px; }
 .how-built dt { font-weight: 700; }

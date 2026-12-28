@@ -1,7 +1,7 @@
 # Servidor de datos
 
 `server/index.mjs` sirve la app y guarda los datos en SQLite. No tiene dependencias:
-usa `node:sqlite` de Node 22.13 o posterior.
+usa `node:sqlite` de Node 22.13 o posterior. La revisión semanal necesita 22.18.
 
 ```sh
 npm run build && npm run serve      # http://127.0.0.1:4190/rutina/
@@ -33,6 +33,7 @@ que no parte de la última revisión, y el cliente vuelve a mezclar.
 - `state`: el estado actual de cada persona.
 - `daily`: el último estado de cada día, 90 días. Sirve contra errores, no contra perder el
   disco: para eso hay que copiar el archivo a otro equipo (`sqlite3 data/rutina.db ".backup copia.db"`).
+- `review`: la última [revisión semanal](revision.md).
 - `series`: vista con una fila por serie. `SELECT * FROM series ORDER BY at DESC;`
 
 Para volver a un día, exportarlo y cargarlo desde Ajustes → Restaurar. No alcanza con

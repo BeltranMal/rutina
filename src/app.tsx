@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "preact/hooks";
+import { reviewAdvice } from "./review.ts";
 import { advise } from "./coach.ts";
 import { closedKey, indexHistory, today } from "./history.ts";
 import { currentPlan } from "./state.ts";
@@ -49,7 +50,7 @@ function Main({ profile, changeProfile, route, go }: { profile: Profile; changeP
   const index = useMemo(() => indexHistory(state), [state]);
   // Con una sesión empezada no se aconseja: cambiar la rutina la dejaría afuera.
   const date = new Date(now).toDateString();
-  const advice = useMemo(() => advise(state, Date.now(), index), [index, date]);
+  const advice = useMemo(() => advise(state, Date.now(), index, reviewAdvice(state, store.review, Date.now())), [index, date, store.review]);
   const [proposal, setProposal] = useState(false);
   const [active, setActive] = useState<{ week: number; day: string } | null>(null);
 
