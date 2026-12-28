@@ -16,7 +16,7 @@ export function Stage3D({ ex }: { ex: Exercise }) {
   const [, setReady] = useState(false);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
-    if (view) return;
+    // Aunque ya esté cargado: pudo terminar entre el primer dibujo y este efecto.
     let alive = true;
     load().then(() => alive && setReady(true), () => alive && setFailed(true));
     return () => { alive = false; };
