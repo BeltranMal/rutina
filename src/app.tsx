@@ -15,13 +15,15 @@ import {
   type Joint,
   type Pose
 } from "./program.ts";
-import { useStore } from "./store.ts";
+import { useStore, type Profile } from "./store.ts";
 import {
   daysSinceExport,
   emptyEntry,
   fromBackup,
   historyFor,
   toBackup,
+  secondsRemaining,
+  sessionSummary,
   type SetEntry,
   type State
 } from "./state.ts";
@@ -381,7 +383,7 @@ function MovementStage(props: { ex: Exercise }) {
     "rounded-md border px-2.5 py-1 font-mono text-[10px] uppercase tracking-[0.12em] " +
     (!playing && Math.abs(t - value) < 0.01
       ? "border-[#5b8cff] text-[#5b8cff]"
-      : "border-[#2e3140] text-[#5f6377] hover:text-[#9296a8]");
+      : "border-[#2e3140] text-[#8a90a4] hover:text-[#9296a8]");
 
   return (
     <div class="border-b border-[#23252f] bg-gradient-to-b from-[#0a0b0f] to-[#101219] pt-2">
@@ -414,7 +416,7 @@ function MovementStage(props: { ex: Exercise }) {
         <button type="button" class={phaseBtn(1)} onClick={() => { setPlaying(false); setT(1); }}>
           {ex.labels[1]}
         </button>
-        <span class="ml-auto font-mono text-[10px] uppercase tracking-[0.08em] text-[#5f6377]">
+        <span class="ml-auto font-mono text-[10px] uppercase tracking-[0.08em] text-[#8a90a4]">
           {playing ? phase : ""}
         </span>
       </div>
@@ -428,45 +430,74 @@ function MovementStage(props: { ex: Exercise }) {
 
 type Wake = { release: () => Promise<void> };
 
-function RestTimer(props: { seconds: number; onDone: () => void }) {
-  const [left, setLeft] = useState(props.seconds);
+function RestTimer(props: { seconds: number; deadline: number; onDone: () => void }) {
+  const [left, setLeft] = useState(() => secondsRemaining(props.deadline, Date.now()));
+  const [sound, setSound] = useState(false);
+  const audio = useRef<AudioContext | null>(null);
+  const notified = useRef(false);
 
-  // Con el teléfono en el bolsillo un contador que solo se ve no sirve de nada.
-  useEffect(() => {
-    setLeft(props.seconds);
-    const id = setInterval(() => {
-      setLeft((v) => {
-        if (v <= 1) {
-          clearInterval(id);
-          navigator.vibrate?.([140, 70, 140]);
-          props.onDone();
-          return 0;
-        }
-        return v - 1;
-      });
-    }, 1000);
-    return () => clearInterval(id);
-  }, [props.seconds]);
+  function toggleSound() {
+    if (sound) { setSound(false); return; }
+    try {
+      const context = audio.current ?? new AudioContext();
+      audio.current = context;
+      void context.resume().then(() => setSound(true)).catch(() => setSound(false));
+    } catch { setSound(false); }
+  }
 
-  // La pantalla no se apaga mientras corre el descanso. Donde no exista la API
-  // —hoy, Safari en iOS con la app fuera de la pantalla de inicio— no pasa nada.
   useEffect(() => {
+    const tick = () => setLeft(secondsRemaining(props.deadline, Date.now()));
+    tick();
+    const id = setInterval(tick, 250);
+    document.addEventListener("visibilitychange", tick);
+    return () => { clearInterval(id); document.removeEventListener("visibilitychange", tick); };
+  }, [props.deadline]);
+
+  useEffect(() => {
+    if (left !== 0 || notified.current) return;
+    notified.current = true;
+    navigator.vibrate?.([140, 70, 140]);
+    const context = audio.current;
+    if (sound && context?.state === "running") {
+      const oscillator = context.createOscillator();
+      const gain = context.createGain();
+      oscillator.frequency.value = 700;
+      gain.gain.setValueAtTime(0.12, context.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, context.currentTime + 0.3);
+      oscillator.connect(gain);
+      gain.connect(context.destination);
+      oscillator.start();
+      oscillator.stop(context.currentTime + 0.3);
+    }
+  }, [left, sound]);
+
+  useEffect(() => () => { void audio.current?.close().catch(() => {}); }, []);
+
+  const running = left > 0;
+  // Reacquirir el wake lock al regresar al entrenamiento.
+  useEffect(() => {
+    if (!running) return;
     const api = (navigator as Navigator & { wakeLock?: { request: (t: "screen") => Promise<Wake> } }).wakeLock;
     if (!api) return;
     let lock: Wake | null = null;
     let done = false;
-    void api
-      .request("screen")
-      .then((l) => {
+    let acquiring = false;
+    const acquire = () => {
+      if (done || acquiring || document.visibilityState !== "visible") return;
+      acquiring = true;
+      void api.request("screen").then((l) => {
         if (done) void l.release().catch(() => {});
         else lock = l;
-      })
-      .catch(() => {});
+      }).catch(() => {}).finally(() => { acquiring = false; });
+    };
+    acquire();
+    document.addEventListener("visibilitychange", acquire);
     return () => {
       done = true;
+      document.removeEventListener("visibilitychange", acquire);
       void lock?.release().catch(() => {});
     };
-  }, []);
+  }, [running]);
 
   const pct = props.seconds > 0 ? left / props.seconds : 0;
 
@@ -490,15 +521,16 @@ function RestTimer(props: { seconds: number; onDone: () => void }) {
         />
       </svg>
       <div>
-        <div class="font-mono text-[9.5px] uppercase tracking-[0.14em] text-[#5f6377]">Descanso</div>
-        <div class="min-w-[52px] text-center font-mono text-[17px] font-semibold">{formatRest(left)}</div>
+        <div role="status" class={"font-mono text-[11px] uppercase tracking-[0.1em] " + (left === 0 ? "text-[#3fb98a]" : "text-[#9296a8]")}>{left === 0 ? "¡Listo para otra serie!" : "Descanso"}</div>
+        <div class="min-w-[52px] text-center font-mono text-[21px] font-semibold tabular-nums">{formatRest(left)}</div>
       </div>
+      {left > 0 ? <button type="button" aria-pressed={sound} onClick={toggleSound} class="rounded-lg border border-[#2e3140] px-2 py-2 text-[11px] text-[#9296a8]">{sound ? "Sonido sí" : "Sonido no"}</button> : null}
       <button
         type="button"
-        class="font-mono text-[11px] tracking-[0.08em] text-[#5f6377] hover:text-[#e6e8ef]"
+        class="font-mono text-[11px] tracking-[0.08em] text-[#9296a8] hover:text-[#e6e8ef]"
         onClick={props.onDone}
       >
-        SALTAR
+        {left === 0 ? "CERRAR" : "SALTAR"}
       </button>
     </div>
   );
@@ -516,11 +548,24 @@ function todayDefaultDay(): string {
 }
 
 export function App() {
-  const { state, ready, logSet, setWeight, setWeek, markExported, replace } = useStore();
+  const [profile, setProfile] = useState<Profile>(() => {
+    try { return localStorage.getItem("rutina-profile") === "pareja" ? "pareja" : "personal"; }
+    catch { return "personal"; }
+  });
+  function changeProfile(next: Profile) {
+    try { localStorage.setItem("rutina-profile", next); } catch {}
+    setProfile(next);
+  }
+  return <Workout key={profile} profile={profile} changeProfile={changeProfile} />;
+}
+
+function Workout({ profile, changeProfile }: { profile: Profile; changeProfile: (next: Profile) => void }) {
+  const { state, ready, loaded, saveStatus, retry, logSet, setWeight, setWeek, markExported, replace } = useStore(profile);
 
   const [day, setDay] = useState(todayDefaultDay());
   const [openId, setOpenId] = useState<string | null>(null);
-  const [rest, setRest] = useState<{ seconds: number; nonce: number } | null>(null);
+  const [rest, setRest] = useState<{ seconds: number; deadline: number; nonce: number } | null>(null);
+  const detailRef = useRef<HTMLDivElement>(null);
 
   const list = exercisesForDay(day);
   const current = exerciseById(openId ?? "") ?? list[0];
@@ -532,11 +577,21 @@ export function App() {
 
   const totalSets = list.reduce((a, e) => a + e.sets, 0);
   const loggedSets = list.reduce((a, e) => a + doneCount(e), 0);
+  const summary = sessionSummary(state, day);
+  const next = list.find((ex) => doneCount(ex) < ex.sets);
+  const activeName = profile === "personal" ? "Mi perfil" : "Pareja";
+  function selectExercise(id: string) {
+    setOpenId(id);
+    if (window.matchMedia("(max-width: 767px)").matches) {
+      requestAnimationFrame(() => detailRef.current?.scrollIntoView({ block: "start", behavior: "smooth" }));
+    }
+  }
 
   function onLog(ex: Exercise, index: number, reps: number) {
     logSet(ex, index, reps, kgFor(ex));
-    const after = doneCount(ex) + (reps > 0 ? 1 : -1);
-    if (reps > 0 && after < ex.sets) setRest({ seconds: ex.rest, nonce: Date.now() });
+    const before = entryFor(ex).reps[index] > 0;
+    const after = doneCount(ex) + Number(reps > 0) - Number(before);
+    if (reps > 0 && after < ex.sets) setRest({ seconds: ex.rest, deadline: Date.now() + ex.rest * 1000, nonce: Date.now() });
     else setRest(null);
   }
 
@@ -544,7 +599,8 @@ export function App() {
 
   // Sin esto se pinta la semana 1 con los pesos iniciales y salta al valor real
   // cuando resuelve IndexedDB.
-  if (!ready) return <main class="min-h-screen bg-[#08080b]" />;
+  if (!ready) return <main class="min-h-screen bg-[#08080b] p-6 text-[#9296a8]" role="status">Cargando tu rutina…</main>;
+  if (!loaded) return <main class="min-h-screen bg-[#08080b] p-6 text-[#e6e8ef]"><h1 class="text-xl font-semibold">No pudimos leer tu historial</h1><p class="my-4 text-[#9296a8]">No vamos a sobrescribirlo. Probá de nuevo.</p><button type="button" onClick={retry} class="rounded-lg bg-[#5b8cff] px-4 py-3 text-[#08080b]">Reintentar</button></main>;
 
   return (
     <main class="min-h-screen bg-[#08080b] pb-36 font-sans text-[#e6e8ef] sm:pb-24">
@@ -553,13 +609,13 @@ export function App() {
           <div class="font-mono text-[13px] font-semibold uppercase tracking-[0.18em]">
             Rutina<span class="text-[#5b8cff]">.</span>
           </div>
-          <div class="flex items-center gap-3">
-            <div class="flex items-center gap-2 font-mono text-[11px] tracking-[0.08em] text-[#5f6377]">
+          <div class="flex items-center gap-2">
+            <div class="flex items-center gap-1 font-mono text-[11px] tracking-[0.08em] text-[#8a90a4]">
               <button
                 type="button"
-                class="h-5 w-5 rounded border border-[#2e3140] leading-none text-[#9296a8] hover:border-[#5b8cff] hover:text-[#5b8cff]"
+                class="h-9 w-9 rounded border border-[#2e3140] leading-none text-[#9296a8] hover:border-[#5b8cff] hover:text-[#5b8cff]"
                 aria-label="Semana anterior"
-                onClick={() => setWeek(Math.max(1, week - 1))}
+                onClick={() => { setWeek(Math.max(1, week - 1)); setRest(null); }}
               >
                 −
               </button>
@@ -568,17 +624,27 @@ export function App() {
               </span>
               <button
                 type="button"
-                class="h-5 w-5 rounded border border-[#2e3140] leading-none text-[#9296a8] hover:border-[#5b8cff] hover:text-[#5b8cff]"
+                class="h-9 w-9 rounded border border-[#2e3140] leading-none text-[#9296a8] hover:border-[#5b8cff] hover:text-[#5b8cff]"
                 aria-label="Semana siguiente"
-                onClick={() => setWeek(week + 1)}
+                onClick={() => { setWeek(week + 1); setRest(null); }}
               >
                 +
               </button>
             </div>
-            <DataMenu state={state} onReplace={replace} onExported={markExported} />
+            <DataMenu state={state} profile={profile} onReplace={replace} onExported={markExported} />
           </div>
         </div>
 
+        <div class="mx-auto flex max-w-[1240px] items-center justify-between gap-2 px-4 pb-2">
+          <div class="flex rounded-lg border border-[#2e3140] bg-[#101118] p-0.5" aria-label="Perfil local">
+            {(["personal", "pareja"] as const).map((p) => <button key={p} type="button" aria-pressed={p === profile} onClick={() => {
+              if (p === profile) return;
+              if (saveStatus === "error" && !confirm("Hay cambios sin guardar. ¿Cambiar de perfil igual?")) return;
+              changeProfile(p);
+            }} class={"rounded-md px-3 py-2 text-[12px] font-medium " + (p === profile ? "bg-[#5b8cff] text-[#08080b]" : "text-[#9296a8]")}>{p === "personal" ? "Mi perfil" : "Pareja"}</button>)}
+          </div>
+          <span role="status" class="text-[11px] text-[#9296a8]">{saveStatus === "saving" ? "Guardando…" : saveStatus === "saved" ? "✓ Guardado local" : "Sin guardar"}</span>
+        </div>
         <div class="mx-auto flex max-w-[1240px] px-2.5" role="tablist">
           {PROGRAM.days.map((d) => (
             <button
@@ -590,7 +656,7 @@ export function App() {
                 "flex-1 border-b-2 px-1.5 pb-3 pt-2.5 text-center " +
                 (d.id === day
                   ? "border-[#5b8cff] text-[#e6e8ef]"
-                  : "border-transparent text-[#5f6377] hover:text-[#9296a8]")
+                  : "border-transparent text-[#8a90a4] hover:text-[#9296a8]")
               }
               onClick={() => {
                 setDay(d.id);
@@ -605,9 +671,25 @@ export function App() {
         </div>
       </header>
 
+      {saveStatus === "error" ? <div role="alert" class="mx-auto mt-3 flex max-w-[1208px] flex-wrap items-center justify-between gap-2 rounded-lg border border-[#d9a441] bg-[#d9a441]/10 p-3 text-[#e6e8ef]"><span>Los últimos cambios no se guardaron. Exportá un JSON antes de cerrar.</span><button type="button" onClick={retry} class="rounded-md border px-3 py-2">Reintentar guardado</button></div> : null}
+      <section class="mx-auto max-w-[1240px] px-4 pt-4" aria-label="Resumen del entrenamiento">
+        <div class="rounded-2xl border border-[#2e3140] bg-[#11131b] p-4 sm:p-5">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div><p class="text-[11px] uppercase tracking-widest text-[#9296a8]">{activeName} · {dayInfo.name}</p><h1 class="mt-1 text-[22px] font-semibold">{summary.sets === summary.total ? "¡Entrenamiento completo!" : dayInfo.focus}</h1></div>
+            <div class="font-mono text-[23px] font-semibold text-[#5b8cff]">{summary.sets}<span class="text-[15px] text-[#9296a8]">/{summary.total}</span></div>
+          </div>
+          <div aria-label="Series completadas" role="progressbar" aria-valuenow={summary.sets} aria-valuemax={summary.total} aria-valuemin={0} class="my-3 h-2 overflow-hidden rounded-full bg-[#2e3140]"><div class="h-full rounded-full bg-[#5b8cff]" style={{ width: (summary.total ? 100 * summary.sets / summary.total : 0) + "%" }} /></div>
+          <div class="grid grid-cols-3 gap-2 text-[11px] text-[#9296a8]">
+            <div><b class="block text-[17px] text-[#e6e8ef]">{summary.finished}/{summary.exercises}</b>Ejercicios</div>
+            <div><b class="block text-[17px] text-[#e6e8ef]">{summary.reps}</b>Reps</div>
+            <div><b class="block text-[17px] text-[#e6e8ef]">{summary.volume.toLocaleString("es-AR")}</b>kg acumulados</div>
+          </div>
+          {next ? <button type="button" onClick={() => selectExercise(next.id)} class="mt-4 flex w-full items-center justify-between gap-3 rounded-xl bg-[#5b8cff] px-4 py-3 text-left font-semibold text-[#08080b]"><span><span class="block text-[10px] uppercase tracking-wider opacity-70">Continuar entrenamiento</span>{next.name}</span><span aria-hidden="true">→</span></button> : <p class="mt-3 text-[#3fb98a]">Todas las series registradas. Buen trabajo.</p>}
+        </div>
+      </section>
       <div class="mx-auto grid max-w-[1240px] gap-5 p-4 md:grid-cols-[330px_1fr] md:items-start">
-        <div class="md:sticky md:top-[104px]">
-          <div class="mb-3 flex flex-wrap gap-3 font-mono text-[10.5px] uppercase tracking-[0.06em] text-[#5f6377]">
+        <div class="min-w-0 md:sticky md:top-[152px]">
+          <div class="mb-3 flex flex-wrap gap-3 font-mono text-[10.5px] uppercase tracking-[0.06em] text-[#8a90a4]">
             <span>{dayInfo.name}</span>
             <span>·</span>
             <span>{dayInfo.focus}</span>
@@ -617,7 +699,7 @@ export function App() {
             </span>
           </div>
 
-          <div class="flex flex-col gap-1.5">
+          <div class="flex snap-x gap-2 overflow-x-auto pb-2 md:flex-col md:overflow-visible md:pb-0" aria-label="Ejercicios de la sesión">
             {list.map((ex, i) => {
               const reps = entryFor(ex).reps;
               const n = reps.filter((v) => v > 0).length;
@@ -628,19 +710,19 @@ export function App() {
                   key={ex.id}
                   type="button"
                   class={
-                    "grid grid-cols-[26px_1fr_auto] items-center gap-3 rounded-lg border p-3 text-left " +
+                    "grid w-[min(76vw,260px)] shrink-0 snap-start grid-cols-[26px_1fr_auto] items-center gap-3 rounded-lg border p-3 text-left md:w-full " +
                     (active ? "border-[#5b8cff] bg-[#16171d]" : "border-[#23252f] bg-[#0f1014] hover:border-[#2e3140]")
                   }
-                  onClick={() => setOpenId(ex.id)}
+                  onClick={() => selectExercise(ex.id)}
                 >
-                  <span class={"font-mono text-[11px] " + (active ? "text-[#5b8cff]" : "text-[#5f6377]")}>
+                  <span class={"font-mono text-[11px] " + (active ? "text-[#5b8cff]" : "text-[#8a90a4]")}>
                     {String(i + 1).padStart(2, "0")}
                   </span>
                   <span>
                     <span class={"block text-[13.5px] font-medium leading-tight " + (done ? "text-[#9296a8]" : "")}>
                       {ex.name}
                     </span>
-                    <span class="mt-1 block font-mono text-[10.5px] tracking-[0.04em] text-[#5f6377]">
+                    <span class="mt-1 block font-mono text-[10.5px] tracking-[0.04em] text-[#8a90a4]">
                       {ex.sets}×{ex.repMin}-{ex.repMax} · {kgFor(ex)} kg
                     </span>
                   </span>
@@ -664,6 +746,7 @@ export function App() {
           </div>
         </div>
 
+        <div ref={detailRef} class="scroll-mt-44 min-w-0">
         {current ? (
           <Detail
             ex={current}
@@ -673,18 +756,21 @@ export function App() {
             history={historyFor(state, current.id).filter((h) => h.week !== week)}
             onLog={onLog}
             onWeight={(kg) => setWeight(current.id, kg)}
+            nextExercise={next && next.id !== current.id ? next : undefined}
+            onNext={selectExercise}
           />
         ) : null}
+        </div>
       </div>
 
-      <p class="mx-auto max-w-[1240px] px-5 pb-10 text-[12px] leading-relaxed text-[#5f6377]">
+      <p class="mx-auto max-w-[1240px] px-5 pb-10 text-[12px] leading-relaxed text-[#8a90a4]">
         <b class="font-medium text-[#9296a8]">Progresión doble.</b> Empezás en el extremo bajo del rango. Cuando llegás
         al extremo alto en todas las series, la próxima sesión subís el peso y volvés al extremo bajo.{" "}
         <b class="font-medium text-[#9296a8]">Calentá 5–8 min</b> antes de cada sesión y hacé 2 series de aproximación
         con poco peso en el primer ejercicio pesado del día.
       </p>
 
-      {rest ? <RestTimer key={rest.nonce} seconds={rest.seconds} onDone={() => setRest(null)} /> : null}
+      {rest ? <RestTimer key={rest.nonce} seconds={rest.seconds} deadline={rest.deadline} onDone={() => setRest(null)} /> : null}
     </main>
   );
 }
@@ -697,6 +783,8 @@ function Detail(props: {
   history: { week: number; entry: SetEntry }[];
   onLog: (ex: Exercise, index: number, reps: number) => void;
   onWeight: (kg: number) => void;
+  nextExercise?: Exercise;
+  onNext: (id: string) => void;
 }) {
   const { ex, kg, entry, previous } = props;
   const reps = entry.reps;
@@ -724,7 +812,7 @@ function Detail(props: {
           {ex.secondary.map((m) => (
             <span
               key={m}
-              class="rounded-full border border-[#2e3140] px-2 py-0.5 font-mono text-[9.5px] uppercase tracking-[0.09em] text-[#5f6377]"
+              class="rounded-full border border-[#2e3140] px-2 py-0.5 font-mono text-[9.5px] uppercase tracking-[0.09em] text-[#8a90a4]"
             >
               {MUSCLE[m][1]}
             </span>
@@ -732,12 +820,8 @@ function Detail(props: {
         </div>
       </div>
 
-      <MovementStage ex={ex} />
-
-      <RealPhotos ex={ex} />
-
       <div class="border-b border-[#23252f] px-5 py-4">
-        <div class="mb-2.5 font-mono text-[9.5px] uppercase tracking-[0.16em] text-[#5f6377]">
+        <div class="mb-2.5 font-mono text-[9.5px] uppercase tracking-[0.16em] text-[#8a90a4]">
           Serie {Math.min(nextSet, ex.sets)} de {ex.sets} · descanso {formatRest(ex.rest)}
         </div>
 
@@ -745,7 +829,7 @@ function Detail(props: {
           <div class="flex items-center overflow-hidden rounded-lg border border-[#2e3140]">
             <button
               type="button"
-              class="h-9 w-8 text-[#9296a8] hover:bg-[#1d1f27] hover:text-[#5b8cff]"
+              class="h-11 w-11 text-[#9296a8] hover:bg-[#1d1f27] hover:text-[#5b8cff]"
               aria-label="Bajar peso"
               onClick={() => props.onWeight(Math.max(0, kg - ex.inc))}
             >
@@ -756,14 +840,14 @@ function Detail(props: {
             </span>
             <button
               type="button"
-              class="h-9 w-8 text-[#9296a8] hover:bg-[#1d1f27] hover:text-[#5b8cff]"
+              class="h-11 w-11 text-[#9296a8] hover:bg-[#1d1f27] hover:text-[#5b8cff]"
               aria-label="Subir peso"
               onClick={() => props.onWeight(kg + ex.inc)}
             >
               +
             </button>
           </div>
-          <span class="font-mono text-[11px] text-[#5f6377]">KG</span>
+          <span class="font-mono text-[11px] text-[#8a90a4]">KG</span>
           <span class={"text-[12px] leading-snug " + (prog.canGoUp ? "text-[#3fb98a]" : "text-[#9296a8]")}>
             {prog.text}
           </span>
@@ -780,10 +864,10 @@ function Detail(props: {
                 (value > 0 ? "border-[#3fb98a]/30 bg-[#3fb98a]/5" : "border-[#23252f] bg-[#16171d]")
               }
             >
-              <span class="font-mono text-[10px] tracking-[0.08em] text-[#5f6377]">S{i + 1}</span>
+              <span class="font-mono text-[10px] tracking-[0.08em] text-[#8a90a4]">S{i + 1}</span>
               {value > 0 ? (
                 <span class="font-mono text-[12.5px]">
-                  {value} reps <span class="text-[#5f6377]">× {entry.kg[i]} kg</span>
+                  {value} reps <span class="text-[#8a90a4]">× {entry.kg[i]} kg</span>
                 </span>
               ) : (
                 <span class="flex flex-wrap gap-1">
@@ -791,7 +875,7 @@ function Detail(props: {
                     <button
                       key={r}
                       type="button"
-                      class="h-7 min-w-[30px] rounded-md border border-[#2e3140] px-1.5 font-mono text-[12px] text-[#9296a8] hover:border-[#5b8cff] hover:text-[#5b8cff]"
+                      class="h-11 min-w-[40px] rounded-md border border-[#2e3140] px-1.5 font-mono text-[12px] text-[#9296a8] hover:border-[#5b8cff] hover:text-[#5b8cff]"
                       onClick={() => props.onLog(ex, i, r)}
                     >
                       {r}
@@ -802,7 +886,7 @@ function Detail(props: {
               {value > 0 ? (
                 <button
                   type="button"
-                  class="font-mono text-[10px] tracking-[0.06em] text-[#5f6377] hover:text-[#e6e8ef]"
+                  class="font-mono text-[10px] tracking-[0.06em] text-[#8a90a4] hover:text-[#e6e8ef]"
                   onClick={() => props.onLog(ex, i, 0)}
                 >
                   DESHACER
@@ -815,10 +899,19 @@ function Detail(props: {
         </div>
       </div>
 
+      {nextSet > ex.sets ? <div class="border-b border-[#23252f] px-5 py-4">
+        <p class="mb-2 font-medium text-[#3fb98a]">✓ Ejercicio completado</p>
+        {props.nextExercise ? <button type="button" onClick={() => props.onNext(props.nextExercise!.id)} class="w-full rounded-xl bg-[#5b8cff] px-4 py-3 text-left font-semibold text-[#08080b]">Siguiente: {props.nextExercise.name} →</button> : <p class="text-sm text-[#9296a8]">Sesión terminada. Revisá el resumen para ver tu progreso.</p>}
+      </div> : null}
+      <details class="border-b border-[#23252f]">
+        <summary class="cursor-pointer px-5 py-4 font-medium text-[#9296a8]">Ver técnica y máquina</summary>
+        <MovementStage ex={ex} />
+        <RealPhotos ex={ex} />
+      </details>
       <History rows={props.history} />
 
       <div class="border-b border-[#23252f] px-5 py-4">
-        <div class="mb-2.5 font-mono text-[9.5px] uppercase tracking-[0.16em] text-[#5f6377]">Cómo se hace</div>
+        <div class="mb-2.5 font-mono text-[9.5px] uppercase tracking-[0.16em] text-[#8a90a4]">Cómo se hace</div>
         <ul class="flex flex-col gap-2">
           {ex.cues.map((c) => (
             <li key={c} class="relative pl-4 text-[13.5px] leading-relaxed">
@@ -830,13 +923,13 @@ function Detail(props: {
       </div>
 
       <div class="border-b border-[#23252f] px-5 py-4">
-        <div class="mb-2.5 font-mono text-[9.5px] uppercase tracking-[0.16em] text-[#5f6377]">Preparar la máquina</div>
+        <div class="mb-2.5 font-mono text-[9.5px] uppercase tracking-[0.16em] text-[#8a90a4]">Preparar la máquina</div>
         <p class="text-[13px] leading-relaxed text-[#9296a8]">{ex.setup}</p>
       </div>
 
       {ex.alt ? (
         <div class="border-b border-[#23252f] px-5 py-4">
-          <div class="mb-2.5 font-mono text-[9.5px] uppercase tracking-[0.16em] text-[#5f6377]">Por qué este</div>
+          <div class="mb-2.5 font-mono text-[9.5px] uppercase tracking-[0.16em] text-[#8a90a4]">Por qué este</div>
           <p class="text-[13px] leading-relaxed text-[#9296a8]">{ex.alt}</p>
         </div>
       ) : null}
@@ -860,7 +953,7 @@ function Detail(props: {
  * o se cambia de teléfono, no hay servidor del que recuperarlo. El export a JSON
  * es la única copia de seguridad.
  */
-function DataMenu(props: { state: State; onReplace: (next: State) => void; onExported: () => void }) {
+function DataMenu(props: { state: State; profile: Profile; onReplace: (next: State) => void; onExported: () => void }) {
   const [open, setOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const file = useRef<HTMLInputElement>(null);
@@ -879,9 +972,9 @@ function DataMenu(props: { state: State; onReplace: (next: State) => void; onExp
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = "rutina-" + new Date().toLocaleDateString("sv-SE") + ".json";
+    a.download = "rutina-" + props.profile + "-" + new Date().toLocaleDateString("sv-SE") + ".json";
     a.click();
-    URL.revokeObjectURL(url);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
     props.onExported();
     setOpen(false);
   }
@@ -893,7 +986,7 @@ function DataMenu(props: { state: State; onReplace: (next: State) => void; onExp
     try {
       const next = fromBackup(await picked.text());
       const sets = Object.keys(next.log).length;
-      if (!confirm("Reemplazar lo que hay ahora por el archivo (semana " + next.week + ", " + sets + " ejercicios con series)?")) return;
+      if (!confirm("Importar en " + (props.profile === "personal" ? "Mi perfil" : "Pareja") + " y reemplazar su historial (semana " + next.week + ", " + sets + " ejercicios con series)? Exportá una copia de tu historial antes si querés conservarlo.")) return;
       props.onReplace(next);
       setError(null);
       setOpen(false);
@@ -917,13 +1010,14 @@ function DataMenu(props: { state: State; onReplace: (next: State) => void; onExp
       {open ? (
         <>
           <button type="button" class="fixed inset-0 z-30 cursor-default" aria-label="Cerrar" onClick={() => setOpen(false)} />
-          <div class="absolute right-0 z-40 mt-2 w-64 rounded-lg border border-[#2e3140] bg-[#16171d] p-3 shadow-2xl">
-            <p class={"mb-2.5 text-[11.5px] leading-relaxed " + (stale ? "text-[#d9a441]" : "text-[#5f6377]")}>
+          <div role="dialog" aria-label="Datos del perfil" class="absolute right-0 z-40 mt-2 w-64 rounded-lg border border-[#2e3140] bg-[#16171d] p-3 shadow-2xl">
+            <div class="mb-3 flex items-center justify-between"><b class="text-[13px]">{props.profile === "personal" ? "Mi perfil" : "Pareja"}</b><button type="button" aria-label="Cerrar datos" class="rounded border border-[#2e3140] px-2 py-1 text-[#9296a8]" onClick={() => setOpen(false)}>×</button></div>
+            <p class={"mb-2.5 text-[11.5px] leading-relaxed " + (stale ? "text-[#d9a441]" : "text-[#8a90a4]")}>
               {stale
                 ? days === null
                   ? "Todavía no exportaste nunca. Si se borran los datos del sitio, se pierde el historial."
                   : "Hace " + days + " días que no exportás. El historial solo vive en este navegador."
-                : "El historial se guarda solo en este navegador. Exportá cada tanto."}
+                : "Cada perfil tiene su historial en este navegador. Exportá cada tanto."}
             </p>
             <button
               type="button"
@@ -974,7 +1068,7 @@ function RealPhotos(props: { ex: Exercise }) {
     <div class="border-b border-[#23252f] px-5 py-4">
       <button
         type="button"
-        class="flex w-full items-center justify-between font-mono text-[9.5px] uppercase tracking-[0.16em] text-[#5f6377] hover:text-[#9296a8]"
+        class="flex w-full items-center justify-between font-mono text-[9.5px] uppercase tracking-[0.16em] text-[#8a90a4] hover:text-[#9296a8]"
         aria-expanded={open}
         onClick={() => setOpen(!open)}
       >
@@ -996,13 +1090,13 @@ function RealPhotos(props: { ex: Exercise }) {
                   decoding="async"
                   class="block aspect-square w-full rounded-lg border border-[#23252f] object-cover"
                 />
-                <figcaption class="mt-1.5 font-mono text-[9.5px] uppercase tracking-[0.1em] text-[#5f6377]">
+                <figcaption class="mt-1.5 font-mono text-[9.5px] uppercase tracking-[0.1em] text-[#8a90a4]">
                   {ex.labels[n]}
                 </figcaption>
               </figure>
             ))}
           </div>
-          <p class="mt-2.5 text-[11.5px] leading-relaxed text-[#5f6377]">
+          <p class="mt-2.5 text-[11.5px] leading-relaxed text-[#8a90a4]">
             Referencia del movimiento, no de tu gimnasio: la máquina de la foto puede ser otra.
           </p>
         </>
@@ -1029,7 +1123,7 @@ function History(props: { rows: { week: number; entry: SetEntry }[] }) {
     <div class="border-b border-[#23252f] px-5 py-4">
       <button
         type="button"
-        class="flex w-full items-center justify-between font-mono text-[9.5px] uppercase tracking-[0.16em] text-[#5f6377] hover:text-[#9296a8]"
+        class="flex w-full items-center justify-between font-mono text-[9.5px] uppercase tracking-[0.16em] text-[#8a90a4] hover:text-[#9296a8]"
         aria-expanded={open}
         onClick={() => setOpen(!open)}
       >
@@ -1052,16 +1146,16 @@ function History(props: { rows: { week: number; entry: SetEntry }[] }) {
                 key={row.week}
                 class="grid grid-cols-[64px_1fr_auto] items-baseline gap-2 rounded-lg border border-[#23252f] bg-[#16171d] px-2.5 py-2"
               >
-                <span class="font-mono text-[10px] uppercase tracking-[0.08em] text-[#5f6377]">
+                <span class="font-mono text-[10px] uppercase tracking-[0.08em] text-[#8a90a4]">
                   Sem {row.week}
                 </span>
                 <span class="font-mono text-[12px] text-[#9296a8]">{done.join(" · ")}</span>
-                <span class="font-mono text-[11px] text-[#5f6377]">{loads.join("/")} kg</span>
+                <span class="font-mono text-[11px] text-[#8a90a4]">{loads.join("/")} kg</span>
               </div>
             );
           })}
           {props.rows.length > rows.length ? (
-            <p class="mt-1 font-mono text-[10px] tracking-[0.06em] text-[#5f6377]">
+            <p class="mt-1 font-mono text-[10px] tracking-[0.06em] text-[#8a90a4]">
               + {props.rows.length - rows.length} semanas más en el export
             </p>
           ) : null}

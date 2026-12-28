@@ -17,15 +17,25 @@ offline una vez que la visitaste.
 - **Cada serie guarda su propio peso.** Si subís el peso a mitad de la sesión,
   las series ya registradas conservan el que tenían. El historial de cada
   ejercicio se ve en el detalle, semana por semana.
-- **Los datos son tuyos y solo tuyos.** El historial vive en el IndexedDB de este
-  navegador. No hay backup automático: el botón `DATOS → EXPORTAR JSON` es la
-  única copia. Si borrás los datos del sitio o cambiás de teléfono, se pierde.
-  La app te avisa con un punto ámbar cuando hace más de dos semanas que no
-  exportás.
-- **En el gimnasio.** El descanso vibra al terminar y la pantalla no se apaga
-  mientras corre.
+- **Entrenar juntos.** Cada teléfono conserva su historial local; también podés
+  alternar entre Mi perfil y Pareja en el mismo dispositivo. Los dos perfiles
+  tienen pesos, semana, series e historial independientes. El historial anterior
+  se conserva en Mi perfil; no se sincronizan perfiles entre dispositivos.
+- **Resumen de sesión.** Series completadas, reps, volumen registrado y un botón
+  para seguir el próximo ejercicio pendiente. La técnica y fotos se pueden abrir
+  sin que ocupen espacio por delante del registro de series.
+- **Los datos son tuyos y solo tuyos.** Se muestra si el guardado quedó confirmado
+  o falló. El botón `DATOS → EXPORTAR JSON` permite una copia por perfil. Los JSON
+  de versiones anteriores siguen siendo compatibles; un archivo ajeno se rechaza.
+  Importar reemplaza solo el perfil activo y requiere confirmación. Exportá antes
+  de reemplazar o cambiar de teléfono.
+- **En el gimnasio.** El descanso usa una hora de finalización real, mantiene el
+  aviso visible hasta cerrarlo y permite activar un sonido opcional. Intenta
+  vibrar y mantener la pantalla despierta solo si el navegador lo admite; Safari
+  en iPhone no soporta la vibración web ni se garantiza sonido en segundo plano.
 - **Offline.** Un service worker cachea la app. El HTML se pide primero a la red
-  (para que un deploy nuevo se vea al toque) y cae al caché si no hay señal.
+  (para que un deploy nuevo se vea al toque), se cachea junto con sus assets y cae
+  a la última copia completa si no hay señal. Las otras apps del origen conservan sus propios cachés.
 
 ## Desarrollo
 
@@ -36,6 +46,10 @@ npm run typecheck
 npm test           # runner de Node, sin dependencias
 npm run build      # a dist/, con base /rutina/
 ```
+
+Prueba móvil opcional (Playwright Python + Chromium), contra un build local
+servido bajo `/rutina/`: `RUTINA_URL=http://127.0.0.1:4178/rutina/ python scripts/smoke_mobile.py`.
+Usa datos ficticios y valida perfiles, importación, persistencia, descanso y offline.
 
 Push a `main` construye y publica en GitHub Pages (`.github/workflows/deploy.yml`).
 

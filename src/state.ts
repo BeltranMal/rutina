@@ -1,6 +1,6 @@
 // Lógica pura del estado: sin DOM, sin IndexedDB, sin Preact. Todo lo que entra
 // a la app —lo que estaba guardado, lo que se importa de un JSON— pasa por acá.
-import { PROGRAM, exerciseById, type Exercise } from "./program.ts";
+import { PROGRAM, exerciseById, slotKey, type Exercise } from "./program.ts";
 
 /**
  * Una serie guarda sus propias reps *y su propio peso*. Guardar un solo kg por
@@ -59,8 +59,9 @@ function toEntry(raw: unknown, ex: Exercise, fallbackKg: number): SetEntry {
   const src = Array.isArray(raw) ? { reps: raw, kg: undefined } : ((raw ?? {}) as Partial<SetEntry>);
   const reps = clampReps(src.reps, ex.sets);
   const kg = new Array(ex.sets).fill(0).map((_, i) => {
-    const v = Array.isArray(src.kg) ? Number(src.kg[i]) : NaN;
-    return Number.isFinite(v) && v > 0 ? clampKg(v, fallbackKg) : fallbackKg;
+    const value = Array.isArray(src.kg) ? src.kg[i] : undefined;
+    const v = typeof value === "number" ? value : NaN;
+    return Number.isFinite(v) && v >= 0 ? clampKg(v, fallbackKg) : fallbackKg;
   });
   return { reps, kg };
 }
@@ -110,8 +111,20 @@ export function toBackup(state: State, at: string): Backup {
 
 export function fromBackup(text: string): State {
   const parsed = JSON.parse(text) as Partial<Backup> & Partial<State>;
-  // Acepta tanto el sobre { app, version, state } como un State pelado.
-  const state = sanitize(parsed.state ?? parsed);
+  // No confundir un JSON cualquiera con un backup vacío válido.
+  const record = (v: unknown): v is Record<string, unknown> =>
+    v !== null && typeof v === "object" && !Array.isArray(v);
+  if (!record(parsed)) throw new Error("Formato inválido");
+  if ("app" in parsed || "state" in parsed) {
+    if (parsed.app !== "rutina" || ![1, 2].includes(Number(parsed.version)) || !record(parsed.state)) {
+      throw new Error("Backup no compatible");
+    }
+  }
+  const raw = parsed.state ?? parsed;
+  if (!record(raw) || !record(raw.log) || !record(raw.weights) || typeof raw.week !== "number") {
+    throw new Error("Faltan datos del historial");
+  }
+  const state = sanitize(raw);
   // Los export de la versión 1 no guardaban lastExport adentro del estado, pero
   // sí la fecha en el sobre: sirve igual y evita avisar de una copia que existe.
   if (state.lastExport === null && typeof parsed.exportedAt === "string" && !Number.isNaN(Date.parse(parsed.exportedAt))) {
@@ -135,4 +148,26 @@ export function historyFor(state: State, exerciseId: string): { week: number; en
     out.push({ week: Number(prefix.slice(1)), entry });
   }
   return out.sort((a, b) => b.week - a.week);
+}
+
+/** Resumen de la sesión real, incluyendo solo las series registradas. */
+export function sessionSummary(state: State, day: string) {
+  const list = PROGRAM.exercises.filter((ex) => ex.day === day);
+  let sets = 0, reps = 0, volume = 0, finished = 0;
+  for (const ex of list) {
+    const entry = state.log[slotKey(state.week, ex.id)];
+    if (!entry) continue;
+    const count = entry.reps.filter((r) => r > 0).length;
+    sets += count;
+    if (count === ex.sets) finished++;
+    entry.reps.forEach((r, i) => {
+      if (r > 0) { reps += r; volume += r * entry.kg[i]; }
+    });
+  }
+  return { sets, reps, volume, finished, exercises: list.length, total: list.reduce((sum, ex) => sum + ex.sets, 0) };
+}
+
+/** Un intervalo puede ser suspendido por iOS: medir contra la hora real. */
+export function secondsRemaining(deadline: number, now: number): number {
+  return Math.max(0, Math.ceil((deadline - now) / 1000));
 }
