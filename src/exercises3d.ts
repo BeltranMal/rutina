@@ -860,7 +860,6 @@ export const MODELS_3D: Record<string, Model3D> = {
   "sentadilla-barra": barbellSquat, "sentadilla-copa": gobletSquat, estocadas: lunge, "peso-muerto-rumano": romanian, gemelos: standingCalf, "gemelo-sentado": seatedCalf,
   "crunch-maquina": crunch, plancha: plank
 };
-export const hasModel3D = (id: string) => Object.hasOwn(MODELS_3D, id);
 
 /** Monta la escena. Devuelve `draw(t, angle)`; hay que llamar a `dispose` al desmontar. */
 export async function mountExercise3D(canvas: HTMLCanvasElement, ex: Pick<Exercise, "primary" | "secondary">, id: string, alive = () => true) {

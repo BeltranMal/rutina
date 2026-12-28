@@ -4,13 +4,13 @@ import { test } from "node:test";
 import { solve } from "../src/body-pose.ts";
 import { MUSCLES } from "../src/body-rest.ts";
 import { CATALOG, registerCustom } from "../src/planner.ts";
-import { hasModel3D, MODELS_3D } from "../src/exercises3d.ts";
+import { MODELS_3D } from "../src/exercises3d.ts";
 
 test("cada ejercicio del catálogo tiene su modelo 3D y los propios no", () => {
   assert.deepEqual(Object.keys(MODELS_3D).sort(), CATALOG.map((ex) => ex.id).sort());
   const custom = registerCustom("propio-pecho-mi-press", "Mi press");
   assert.ok(custom);
-  assert.equal(hasModel3D(custom.id), false);
+  assert.equal(Object.hasOwn(MODELS_3D, custom.id), false);
 });
 
 test("todo músculo del catálogo está pintado en el cuerpo", () => {

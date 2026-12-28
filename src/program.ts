@@ -1127,11 +1127,11 @@ export const PROGRAM: { days: Day[]; exercises: Exercise[] } = {
       "repMax": 12,
       "rest": 75,
       "start": 20,
-      "setup": "Polea alta con cuerda. Parado a un paso, torso levemente inclinado adelante.",
+      "setup": "Polea alta con barra, o con cuerda si preferís. Parado a un paso, torso levemente inclinado adelante.",
       "cues": [
         "Codos pegados al costado y QUIETOS",
         "Solo se mueve el antebrazo",
-        "Abajo separá las manos abriendo la cuerda",
+        "Abajo estirá los brazos del todo; si usás cuerda, separá las manos",
         "Volvés arriba controlado, sin dejar que el peso te tire"
       ],
       "error": "Mover los codos hacia adelante y convertirlo en un empuje de pecho.",
