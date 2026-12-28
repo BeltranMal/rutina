@@ -589,7 +589,7 @@ function Workout({ profile, changeProfile }: { profile: Profile; changeProfile: 
 
   const week = state.week;
   const kgFor = (ex: Exercise): number => state.weights[ex.id] ?? ex.start;
-  const earlierFor=(ex:Exercise)=>historyFor(state,ex.id).find(h=>h.week<week)?.entry;
+  const earlierFor=(ex:Exercise,beforeWeek=week)=>historyFor(state,ex.id).find(h=>h.week<beforeWeek)?.entry;
   const entryFor = (ex: Exercise): SetEntry => state.log[slotKey(week, ex.id)] ?? emptyEntry(ex, kgFor(ex));
   const doneCount = (ex: Exercise) => entryFor(ex).reps.filter((v) => v > 0).length;
   const current = list.find(e=>e.id===openId) ?? list.find(e=>doneCount(e)<e.sets) ?? list[0];
@@ -618,6 +618,7 @@ function Workout({ profile, changeProfile }: { profile: Profile; changeProfile: 
   // is not reset until the user explicitly starts a new one.
   const unfinished=days.find(d=>{const rows=planExercises(plan,d.id);return rows.some(e=>doneCount(e)<e.sets)});
   const homeDay=unfinished??days[0];
+  const homeWeek=!unfinished?Math.min(520,week+1):week;
   const homeExercises=plan||Object.keys(state.log).length?planExercises(plan,homeDay.id):planExercises(generatePlan({...DEFAULT_SETTINGS,gym},state.inventory,"preview","2026-01-01"),"dia-1");
   const startToday=()=>{
     if(!plan && !Object.keys(state.log).length){
@@ -668,7 +669,7 @@ function Workout({ profile, changeProfile }: { profile: Profile; changeProfile: 
         </div>
         <p class="intro">Seguí las fotos, hacé las repeticiones y registrá cada serie.</p>
         <h2 class="section-title">Lo que vas a hacer</h2>
-        <div class="exercise-list">{homeExercises.map((e,i)=><div class="exercise-row" key={e.id}>{e.hasReference!==false?<img src={import.meta.env.BASE_URL+"ref/"+catalogIdOf(e)+"-0.webp"} alt=""/>:<div class="photo-placeholder">{i+1}</div>}<div><strong>{e.name}</strong><small>{e.sets} series de {coach(e,kgFor(e),earlierFor(e)).reps} repeticiones</small></div><span>{i+1}</span></div>)}</div>
+        <div class="exercise-list">{homeExercises.map((e,i)=><div class="exercise-row" key={e.id}>{e.hasReference!==false?<img src={import.meta.env.BASE_URL+"ref/"+catalogIdOf(e)+"-0.webp"} alt=""/>:<div class="photo-placeholder">{i+1}</div>}<div><strong>{e.name}</strong><small>{e.sets} series de {coach(e,kgFor(e),earlierFor(e,homeWeek)).reps} repeticiones</small></div><span>{i+1}</span></div>)}</div>
         <p class="intro text-xs mt-4">Las fotos son referencias generales. Confirmá las máquinas disponibles en tu gimnasio.</p>
         <button class="secondary-action mt-5" onClick={()=>setView("plan")}>Cambiar o crear mi rutina</button>
       </section>:null}
