@@ -98,7 +98,7 @@ esqueleto. Agregar una máquina es agregar datos en `program.ts`, no código.
 
 ## Entrenar con guía
 
-Inicio → Empezar entrenamiento: una sesión de cuerpo completo, objetivo de repeticiones concreto, dos fotos de referencia y preparación de la máquina. Registrá peso y repeticiones reales, descansá y pasá al siguiente ejercicio. Desde Mi plan se puede editar o crear una rutina; Máquinas permite confirmar equipos reales. Las fotos son referencias generales, no el inventario confirmado de una sede. Las variantes sin fotos se indican expresamente.
+Inicio → Empezar entrenamiento: una sesión de cuerpo completo, objetivo de repeticiones concreto, dos fotos de referencia y preparación de la máquina. Registrá peso y repeticiones reales, descansá y pasá al siguiente ejercicio. Tras cada serie, indicá cómo te resultó: si completás todas con margen, el objetivo de la próxima semana sube una repetición hasta el máximo. Después se recomienda un incremento pequeño de carga, sujeto a lo que permita la máquina, y se vuelve a menos repeticiones. Sin datos de esfuerzo, con cansancio o sesión incompleta, no se recomienda subir. Cada ejercicio y perfil conserva su historial. Basado en los principios de progresión y esfuerzo de [ACSM 2026](https://pmc.ncbi.nlm.nih.gov/articles/PMC12965823/); la regla específica es conservadora y propia de la app. Desde Mi plan se puede editar o crear una rutina; Máquinas permite confirmar equipos reales. Las fotos son referencias generales, no el inventario confirmado de una sede. Las variantes sin fotos se indican expresamente.
 
 ## Lo que falta
 

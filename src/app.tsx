@@ -5,13 +5,13 @@ import {
   easeInOut,
   formatRest,
   poseAt,
-  progressionFor,
   slotKey,
   type Equip,
   type Exercise,
   type Joint,
   type Pose
 } from "./program.ts";
+import { coach } from "./progression.ts";
 import { useStore, type Profile } from "./store.ts";
 import { PlannerView, EquipmentView } from "./planner-view.tsx";
 import { DEFAULT_SETTINGS, catalogIdOf, generatePlan, getMachine, planDays, planExercises, type GymId, type Plan } from "./planner.ts";
@@ -589,6 +589,7 @@ function Workout({ profile, changeProfile }: { profile: Profile; changeProfile: 
 
   const week = state.week;
   const kgFor = (ex: Exercise): number => state.weights[ex.id] ?? ex.start;
+  const earlierFor=(ex:Exercise)=>historyFor(state,ex.id).find(h=>h.week<week)?.entry;
   const entryFor = (ex: Exercise): SetEntry => state.log[slotKey(week, ex.id)] ?? emptyEntry(ex, kgFor(ex));
   const doneCount = (ex: Exercise) => entryFor(ex).reps.filter((v) => v > 0).length;
   const current = list.find(e=>e.id===openId) ?? list.find(e=>doneCount(e)<e.sets) ?? list[0];
@@ -643,7 +644,7 @@ function Workout({ profile, changeProfile }: { profile: Profile; changeProfile: 
           <div class="flex rounded-full bg-[#20241f] p-1" aria-label="Perfil local">
             {(["personal","pareja"] as const).map(p=><button key={p} type="button" aria-pressed={p===profile} disabled={p!==profile&&saveStatus==="saving"} onClick={()=>{if(p===profile||saveStatus==="saving")return;if(saveStatus==="error"&&!confirm("Hay cambios sin guardar. ¿Cambiar de perfil igual?"))return;changeProfile(p)}} class={"rounded-full px-4 py-2 text-xs font-semibold "+(p===profile?"bg-[#c6f36d] text-[#18200a]":"text-[#a5aaa0]")}>{p==="personal"?"Mi perfil":"Pareja"}</button>)}
           </div>
-          {view==="training"?<details class="week-menu"><summary>Semana {week}</summary><div><button aria-label="Semana anterior" onClick={()=>{setWeek(Math.max(1,week-1));setRest(null);setOpenId(null)}}>Anterior</button><button aria-label="Semana siguiente" onClick={()=>{setWeek(week+1);setRest(null);setOpenId(null)}}>Siguiente</button></div></details>:<span class="text-xs text-[#a5aaa0]">Tu entrenamiento</span>}
+          {view==="training"?<details class="week-menu"><summary>Semana {week}</summary><div><button aria-label="Semana anterior" onClick={e=>{const menu=e.currentTarget.closest("details");if(menu)menu.open=false;setWeek(Math.max(1,week-1));setRest(null);setOpenId(null)}}>Anterior</button><button aria-label="Semana siguiente" onClick={e=>{const menu=e.currentTarget.closest("details");if(menu)menu.open=false;setWeek(week+1);setRest(null);setOpenId(null)}}>Siguiente</button></div></details>:<span class="text-xs text-[#a5aaa0]">Tu entrenamiento</span>}
         </div>
         <nav class="fitness-nav mx-auto max-w-[920px]" aria-label="Navegación principal">
           {([["home","Hoy"],["plan","Mi plan"],["machines","Máquinas"]] as const).map(([id,name])=><button key={id} type="button" aria-pressed={view===id||(id==="home"&&view==="training")} onClick={()=>{if(id==="machines"&&plan)setGym(plan.settings.gym);setView(id);setRest(null);window.scrollTo({top:0})}}>{name}</button>)}
@@ -667,7 +668,7 @@ function Workout({ profile, changeProfile }: { profile: Profile; changeProfile: 
         </div>
         <p class="intro">Seguí las fotos, hacé las repeticiones y registrá cada serie.</p>
         <h2 class="section-title">Lo que vas a hacer</h2>
-        <div class="exercise-list">{homeExercises.map((e,i)=><div class="exercise-row" key={e.id}>{e.hasReference!==false?<img src={import.meta.env.BASE_URL+"ref/"+catalogIdOf(e)+"-0.webp"} alt=""/>:<div class="photo-placeholder">{i+1}</div>}<div><strong>{e.name}</strong><small>{e.sets} series de {targetReps(e)} repeticiones</small></div><span>{i+1}</span></div>)}</div>
+        <div class="exercise-list">{homeExercises.map((e,i)=><div class="exercise-row" key={e.id}>{e.hasReference!==false?<img src={import.meta.env.BASE_URL+"ref/"+catalogIdOf(e)+"-0.webp"} alt=""/>:<div class="photo-placeholder">{i+1}</div>}<div><strong>{e.name}</strong><small>{e.sets} series de {coach(e,kgFor(e),earlierFor(e)).reps} repeticiones</small></div><span>{i+1}</span></div>)}</div>
         <p class="intro text-xs mt-4">Las fotos son referencias generales. Confirmá las máquinas disponibles en tu gimnasio.</p>
         <button class="secondary-action mt-5" onClick={()=>setView("plan")}>Cambiar o crear mi rutina</button>
       </section>:null}
@@ -685,11 +686,12 @@ function Workout({ profile, changeProfile }: { profile: Profile; changeProfile: 
         <div ref={detailRef} class="scroll-mt-44 min-w-0">
         {current ? (
           <Detail
+            key={current.id+"-"+week}
             ex={current}
             kg={kgFor(current)}
             entry={entryFor(current)}
-            previous={state.log[slotKey(week - 1, current.id)]}
-            history={historyFor(state, current.id).filter((h) => h.week !== week)}
+            previous={earlierFor(current)}
+            history={historyFor(state, current.id).filter((h) => h.week < week)}
             onLog={onLog}
             onWeight={(kg) => setWeight(current.id, kg)}
             onRir={(idx,rir)=>setRir(current,idx,rir)}
@@ -702,8 +704,7 @@ function Workout({ profile, changeProfile }: { profile: Profile; changeProfile: 
       </div>
 
       <p class="mx-auto max-w-[1240px] px-5 pb-10 text-[12px] leading-relaxed text-[#8a90a4]">
-        <b class="font-medium text-[#9296a8]">Progresión doble.</b> Empezás en el extremo bajo del rango. Cuando llegás
-        al extremo alto en todas las series y todavía mantenés 2–3 repeticiones en reserva con buena técnica, podés subir gradualmente el peso.{" "}
+        <b class="font-medium text-[#9296a8]">Progresión doble.</b> La próxima sesión se ajusta según tus repeticiones y cómo te sentiste. Si terminás con margen, sumás repeticiones y después probás un aumento pequeño de peso.{" "}
         <b class="font-medium text-[#9296a8]">Calentá 5–8 min</b> antes de cada sesión y hacé 2 series de aproximación
         con poco peso en el primer ejercicio pesado del día.
       </p>
@@ -729,20 +730,24 @@ function Detail(props: {
 }) {
   const { ex, kg, entry, previous } = props;
   const reps = entry.reps;
-  // Comparar contra la semana pasada solo tiene sentido si el peso era el mismo:
-  // 12 reps con 30 kg no dicen nada sobre si ya podés subir desde 40.
-  const sameLoad = previous && previous.kg.every((v, i) => (previous.reps[i] > 0 ? v === kg : true));
-  const priorEffort=previous?.rir?.filter((r):r is number=>typeof r==="number")??[];
-  const prog = progressionFor(ex, kg, sameLoad && !priorEffort.some(r=>r<2) ? previous.reps : undefined);
+  const advice=coach(ex,kg,previous);
+  const target=advice.reps;
   const nextIndex=reps.findIndex(v=>v===0);
-  const [actual,setActual]=useState(targetReps(ex));
+  const lastUnrated=reps.map((v,i)=>v>0&&entry.rir?.[i]==null?i:-1).filter(i=>i>=0).pop();
+  const [actual,setActual]=useState(target);
   const logRef=useRef<HTMLDivElement>(null);
-  useEffect(()=>setActual(targetReps(ex)),[ex.id,nextIndex]);
+  useEffect(()=>setActual(target),[ex.id,nextIndex,target]);
   return <article class="guided-card">
     <div class="guided-title">
       <div class="eyebrow">{ex.primary.map(m=>MUSCLE[m]?.[1]).filter(Boolean).join(" · ")}</div>
       <h2>{ex.name}</h2>
-      <div class="prescription"><div><strong>{ex.sets}</strong><span>series</span></div><div><strong>{targetReps(ex)}</strong><span>repeticiones</span></div><div><strong>{formatRest(ex.rest)}</strong><span>descanso</span></div></div>
+      <div class="prescription"><div><strong>{ex.sets}</strong><span>series</span></div><div><strong>{target}</strong><span>repeticiones</span></div><div><strong>{formatRest(ex.rest)}</strong><span>descanso</span></div></div>
+      {previous?<div class="progress-coach">
+        <span class="eyebrow">TU PROGRESO</span><strong>{advice.title}</strong>
+        {previous?<p class="previous-result">Última vez: {previous.reps.filter(v=>v>0).join(" + ")} reps · {Array.from(new Set(previous.kg.filter((_,i)=>previous.reps[i]>0))).join(" / ")} kg</p>:null}
+        <p>{advice.detail}</p>
+        {advice.suggestedKg!==undefined&&nextIndex===0?<button class="secondary-action mt-3" onClick={()=>props.onWeight(advice.suggestedKg!)}>Probar {advice.suggestedKg} kg</button>:null}
+      </div>:null}
     </div>
     {props.machine?.photo?<figure class="machine-real"><img src={props.machine.photo} alt="Tu máquina del gimnasio"/><figcaption>Tu máquina{props.machine.model?" · "+props.machine.model:""}</figcaption></figure>:null}
     <div class="visual-guide">
@@ -755,10 +760,15 @@ function Detail(props: {
     </div>
     <div class="log-panel scroll-mt-48" ref={logRef}>
       <h3>{nextIndex<0?"¡Ejercicio completado!":"Serie "+(nextIndex+1)+" de "+ex.sets}</h3>
-      {nextIndex>=0?<><p class="coach-note">Hacé <b>{targetReps(ex)} repeticiones</b> con buena técnica. Elegí un peso que te permita hacer 2 o 3 más; si no llegás, anotá las que hiciste.</p>
+      {lastUnrated!==undefined?<div class="effort-coach">
+        <strong>¿Cómo te resultó la serie {lastUnrated+1}?</strong>
+        <p>Esto ayuda a decidir cuándo subir.</p>
+        <div><button onClick={()=>props.onRir(lastUnrated,1)}>Muy justa</button><button onClick={()=>props.onRir(lastUnrated,2)}>Podía 2–3 más</button><button onClick={()=>props.onRir(lastUnrated,4)}>Fácil</button></div>
+      </div>:null}
+      {nextIndex>=0?<><p class="coach-note">Hacé <b>{target} repeticiones</b> con buena técnica. Elegí un peso que te permita hacer 2 o 3 más; si no llegás, anotá las que hiciste.</p>
       <label class="field-label" for="weight">Peso que estás usando</label>
       <div class="stepper"><button aria-label="Bajar peso" onClick={()=>props.onWeight(Math.max(0,kg-ex.inc))}>−</button><div><input id="weight" aria-label="Peso en kg" type="number" min={0} max={1000} step={0.5} value={kg} onChange={e=>props.onWeight(Number(e.currentTarget.value))}/><span>kg</span></div><button aria-label="Subir peso" onClick={()=>props.onWeight(kg+ex.inc)}>+</button></div>
-      <p class="caption">{kg===0?"Elegí una carga liviana para empezar.":prog.text}</p>
+      <p class="caption">{kg===0?"Elegí una carga liviana para empezar.":"Usá el peso real marcado en la máquina."}</p>
       <label class="field-label" for="actual-reps">Repeticiones que hiciste</label>
       <div class="stepper"><button aria-label="Una repetición menos" onClick={()=>setActual(v=>Math.max(1,v-1))}>−</button><div><input id="actual-reps" aria-label="Repeticiones que hiciste" type="number" min={1} max={300} value={actual} onInput={e=>setActual(Math.max(1,Math.min(300,Math.floor(Number(e.currentTarget.value)||1))))}/><span>reps</span></div><button aria-label="Una repetición más" onClick={()=>setActual(v=>Math.min(300,v+1))}>+</button></div>
       <button class="action-main mt-4" onClick={()=>props.onLog(ex,nextIndex,actual)}>Registrar serie <span>✓</span></button></>:props.nextExercise?<button class="action-main mt-4" onClick={()=>props.onNext(props.nextExercise!.id)}>Siguiente ejercicio <span>→</span></button>:<p class="coach-note">Revisá tu sesión o volvé al inicio.</p>}
@@ -768,9 +778,6 @@ function Detail(props: {
   </article>;
 }
 
-function targetReps(ex:Exercise):number {
-  return Math.round((ex.repMin+ex.repMax)/2);
-}
 
 /* ------------------------------------------------------------------ */
 /* Datos                                                               */

@@ -97,3 +97,12 @@ button {
 .machine-real figcaption{font-size:12px;color:#aeb7a7;margin-top:6px;}
 .hero-photos>div,.movement-pair img{aspect-ratio:4/3;}
 .visual-guide .caption{font-size:12px}
+.progress-coach{border:1px solid #405236;background:#242f1f;border-radius:14px;padding:12px 14px;margin-top:12px;}
+.progress-coach strong{display:block;font-size:15px;line-height:1.3;margin:5px 0;}
+.progress-coach p{font-size:12px;line-height:1.45;color:#c1cabb;}
+.progress-coach .previous-result{color:#d6e6c9;font-weight:650;margin:7px 0;}
+.effort-coach{border:1px solid #46593c;background:#252e20;border-radius:14px;padding:13px;margin-bottom:15px;}
+.effort-coach strong{font-size:14px;}
+.effort-coach p{font-size:12px;color:#b3bea9;margin:4px 0 10px;}
+.effort-coach>div{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;}
+.effort-coach button{padding:9px 5px;min-height:44px;border:1px solid #4b5c41;border-radius:11px;font-size:12px;font-weight:700;color:#d4ecb6;background:#303b28;}
