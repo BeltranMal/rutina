@@ -16,6 +16,12 @@ with app() as a:
     a.button("Seguir").click()
     page.get_by_label("Tu nombre (opcional)").fill("Prueba")
     page.get_by_label("Peso corporal en kg (opcional)").fill("70,5")
+    page.get_by_label("Edad (opcional)").fill("17")
+    a.button("Armar mi rutina").click()
+    page.get_by_role("alert").get_by_text("Ingresá una edad",exact=False).wait_for()
+    page.get_by_label("Edad (opcional)").fill("23")
+    page.get_by_label("Altura en cm (opcional)").fill("175")
+    page.get_by_label("Gimnasio").select_option("smartfit-imprenta")
     page.get_by_text("Ejercicios que querés evitar").click()
     page.get_by_role("checkbox", name="Prensa de piernas", exact=True).check()
     a.button("Armar mi rutina").click()
@@ -25,6 +31,7 @@ with app() as a:
     a.tab("Rutina")
     expect(page.locator("article.day")).to_have_count(2)
     assert "lunes y jueves" in page.locator(".lead").inner_text()
+    assert "Smart Fit La Imprenta" in page.locator(".lead").inner_text()
     a.tab("Progreso")
     expect(page.locator(".body-weight")).to_contain_text("70,5")
     page.get_by_label("Peso corporal en kg").fill("71")
@@ -33,12 +40,19 @@ with app() as a:
     page.reload()
     expect(page.locator(".body-weight")).to_contain_text("71")
     a.tab("Ajustes")
+    assert page.get_by_label("Edad",exact=True).input_value()=="23"
+    assert page.get_by_label("Altura en cm").input_value()=="175"
     page.get_by_label("Altura en cm").fill("175"); page.get_by_label("Altura en cm").blur()
     page.get_by_label("Altura en cm").fill("1,75"); page.get_by_label("Altura en cm").blur()
     page.get_by_role("alert").get_by_text("centímetros").wait_for()
     a.saved()
     page.reload()
     assert page.get_by_label("Altura en cm").input_value() == "175"
+    a.button("Máquinas de tu gimnasio",exact=False).click()
+    assert page.get_by_label("Gimnasio").input_value()=="smartfit-imprenta"
+    page.reload()
+    assert page.get_by_label("Gimnasio").input_value()=="smartfit-imprenta"
+    a.tab("Ajustes")
     a.button("Pareja").click()
     a.tab("Hoy")
     a.button("Armar mi rutina").wait_for()

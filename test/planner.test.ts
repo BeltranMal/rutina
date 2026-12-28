@@ -53,3 +53,14 @@ test("editar crea plan independiente y backup preserva series de planes anterior
  assert.equal(back.week,2);
  assert.equal(activatePlan(back,null).week,4);
 });
+
+test("normal mode keeps a confirmed alternative when illustrated quad machines are unavailable",()=>{
+  const gym=DEFAULT_SETTINGS.gym;
+  const inventory={
+    [machineKey(gym,"prensa")]:{status:"unavailable" as const},
+    [machineKey(gym,"hack-squat")]:{status:"unavailable" as const},
+    [machineKey(gym,"extension-cuadriceps")]:{status:"confirmed" as const},
+  };
+  const p=generatePlan(DEFAULT_SETTINGS,inventory,"fallback","now");
+  assert.ok(p.days.every(d=>d.rows.some(r=>r.catalogId==="extension-cuadriceps")));
+});

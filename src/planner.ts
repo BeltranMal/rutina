@@ -73,8 +73,9 @@ const pick = (arr: readonly string[], ids: Set<string>, i: number) => {
 
 export function generatePlan(settings: Settings, inventory: Inventory, id: string, createdAt: string): Plan {
   const eligible=available(settings,inventory);
-  const illustratedEligible=eligible.filter(id=>catalogById(id)?.hasReference!==false);
-  const ids = new Set(illustratedEligible.length>=7 && !settings.confirmedOnly ? illustratedEligible : eligible);
+  // Conservar alternativas disponibles aunque no tengan foto; la preferencia
+  // por ilustraciones se aplica por grupo, no a todo el catálogo.
+  const ids = new Set(eligible);
   const maxRows = settings.minutes <= 30 ? 4 : settings.minutes <= 45 ? 5 : settings.minutes <= 60 ? 7 : 8;
   const days: PlanDay[] = [];
   for (let i=0; i<settings.days; i++) {

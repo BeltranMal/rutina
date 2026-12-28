@@ -20,6 +20,8 @@ export function SetupView({ state, onSave, onCancel }: { state: State; onSave: (
   const [settings, setSettings] = useState<Settings>({ ...base.settings, weekdays: base.settings.weekdays ?? defaultWeekdays(base.settings.days) });
   const [name, setName] = useState(base.name);
   const [weight, setWeight] = useState("");
+  const [age, setAge] = useState(base.age?.toString()??"");
+  const [height, setHeight] = useState(base.height?.toString()??"");
   const [issue, setIssue] = useState("");
   const set = <K extends keyof Settings>(key: K, value: Settings[K]) => { setIssue(""); setSettings((s) => ({ ...s, [key]: value })); };
   const weekdays = settings.weekdays!;
@@ -34,11 +36,15 @@ export function SetupView({ state, onSave, onCancel }: { state: State; onSave: (
   function forward() {
     if (step === 1 && weekdays.length < 2) { setIssue("Elegí al menos dos días: cada músculo rinde más si lo trabajás dos veces por semana."); return; }
     if (step < 2) { setIssue(""); setStep(step + 1); scrollTo(0, 0); return; }
+    const years=age.trim()?parseNumber(age):null;
+    const cm=height.trim()?parseNumber(height):null;
+    if(years!==null&&(!Number.isInteger(years)||years<18||years>105)){setIssue("Ingresá una edad de 18 a 105 años o dejala vacía.");return;}
+    if(cm!==null&&!(cm>=90&&cm<=240)){setIssue("Ingresá la altura en centímetros o dejala vacía.");return;}
     const kg = weight.trim() ? parseNumber(weight) : null;
     if (kg !== null && !(kg >= 25 && kg <= 350)) { setIssue("Revisá tu peso corporal, o dejalo vacío."); return; }
     const plan = generatePlan(settings, state.inventory, crypto.randomUUID(), new Date().toISOString());
     if (plan.days.some((d) => !d.rows.length)) { setIssue("Con esas restricciones no quedan ejercicios. Sacá alguna exclusión o permití máquinas sin confirmar."); return; }
-    const profile = normalizeCoach({ ...base, name, settings, configuredAt: new Date().toISOString() })!;
+    const profile = normalizeCoach({ ...base, name, age:years, height:cm, settings, configuredAt: new Date().toISOString() })!;
     onSave(kg !== null ? recordBodyWeight(profile, kg, localDate()) : profile, plan);
   }
 
@@ -64,7 +70,12 @@ export function SetupView({ state, onSave, onCancel }: { state: State; onSave: (
         <h1>Últimos detalles</h1>
         <label class="field">Gimnasio<select value={settings.gym} onChange={(e) => set("gym", e.currentTarget.value as Settings["gym"])}>{GYMS.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}</select></label>
         <label class="field">Tu nombre (opcional)<input value={name} maxLength={50} autocomplete="given-name" onInput={(e) => setName(e.currentTarget.value)} /></label>
+        <div class="field-pair">
+          <label class="field">Edad (opcional)<input inputMode="numeric" value={age} onInput={(e)=>setAge(e.currentTarget.value)}/></label>
+          <label class="field">Altura en cm (opcional)<input inputMode="numeric" value={height} onInput={(e)=>setHeight(e.currentTarget.value)}/></label>
+        </div>
         <label class="field">Peso corporal en kg (opcional)<input inputMode="decimal" value={weight} placeholder={activeWeight(prior)?.toString() ?? ""} onInput={(e) => setWeight(e.currentTarget.value)} /></label>
+        <p class="quiet">Tu edad, altura y peso quedan en tu perfil. El objetivo, la experiencia y las máquinas determinan la rutina; las cargas se ajustan con las series que registres.</p>
         <details><summary>Ejercicios que querés evitar{excluded.length ? ` (${excluded.length})` : ""}</summary>
           <div class="checks">{CATALOG.map((ex) => <label key={ex.id}><input type="checkbox" checked={excluded.includes(ex.id)} onChange={(e) => set("excluded", e.currentTarget.checked ? [...excluded, ex.id] : excluded.filter((x) => x !== ex.id))} />{ex.name}</label>)}</div>
         </details>
