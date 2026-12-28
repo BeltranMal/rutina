@@ -26,6 +26,12 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+      - name: Probar la imagen del servidor
+        run: |
+          docker build -t rutina .
+          docker run -d --name rutina -p 127.0.0.1:4190:4190 rutina
+          curl -fsS --retry 20 --retry-delay 1 --retry-all-errors http://127.0.0.1:4190/rutina/api/salud
+          curl -fsS http://127.0.0.1:4190/rutina/api/estado/personal
       - uses: actions/upload-pages-artifact@v3
         if: github.ref == 'refs/heads/main'
         with:

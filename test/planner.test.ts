@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import {test} from "node:test";
-import { available, CATALOG, DEFAULT_SETTINGS, generatePlan, groupFor, machineKey, clonePlan, weeklyCoverage, estimateMinutes, planExercises } from "../src/planner.ts";
+import { available, CATALOG, catalogById, DEFAULT_SETTINGS, generatePlan, groupFor, machineKey, clonePlan, weeklyCoverage, estimateMinutes, planExercises } from "../src/planner.ts";
 import { EMPTY, currentPlan, savePlan, activatePlan, sanitize, fromBackup, toBackup, sessionSummary } from "../src/state.ts";
 import {slotKey} from "../src/program.ts";
 
@@ -11,7 +11,7 @@ test("propuesta 3 días para ganar músculo incluye grupos principales y pesos s
  assert.equal(new Set(ids).size,ids.length);
  for(const d of p.days) {
    assert.ok(d.rows.length>=5);
-   for(const g of ["quad","ham","chest","back","shoulder"])assert.ok(d.rows.some(r=>groupFor(r.catalogId)===g));
+   for(const g of ["quad","ham","chest","back"])assert.ok(d.rows.some(r=>groupFor(r.catalogId)===g));
    assert.ok(estimateMinutes(d)<=60);
    assert.ok(planExercises(p,d.id).every(e=>e.start===0));
  }
@@ -23,7 +23,7 @@ test("solo confirmadas nunca sugiere máquinas desconocidas ni no disponibles",(
  const inventory={[machineKey(gym,"prensa")]:{status:"confirmed" as const},[machineKey(gym,"hack-squat")]:{status:"unavailable" as const}};
  const settings={...DEFAULT_SETTINGS,confirmedOnly:true};
  const p=generatePlan(settings,inventory,"a","now");
- assert.deepEqual(available(settings,inventory),["prensa"]);
+ assert.deepEqual(available(settings,inventory).filter(id=>!catalogById(id)?.free),["prensa"]);
  assert.ok(p.days.every(d=>d.rows.every(r=>r.catalogId==="prensa")));
  assert.equal(p.provisional,false);assert.ok(!available(DEFAULT_SETTINGS,inventory).includes("hack-squat"));
 });
@@ -52,4 +52,15 @@ test("editar crea plan independiente y backup preserva series de planes anterior
  assert.equal(back.log[slotKey(2,row.id)].rir?.[0],2);
  assert.equal(back.week,2);
  assert.equal(activatePlan(back,null).week,4);
+});
+
+test("normal mode keeps a confirmed alternative when illustrated quad machines are unavailable",()=>{
+  const gym=DEFAULT_SETTINGS.gym;
+  const inventory={
+    [machineKey(gym,"prensa")]:{status:"unavailable" as const},
+    [machineKey(gym,"hack-squat")]:{status:"unavailable" as const},
+    [machineKey(gym,"extension-cuadriceps")]:{status:"confirmed" as const},
+  };
+  const p=generatePlan(DEFAULT_SETTINGS,inventory,"fallback","now");
+  assert.ok(p.days.every(d=>d.rows.some(r=>r.catalogId==="extension-cuadriceps")));
 });

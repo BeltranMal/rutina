@@ -1,6 +1,10 @@
+import { normalizeCoach, type CoachProfile } from "./coach-profile.ts";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { slotKey, type Exercise } from "./program.ts";
 import { type Plan, type Inventory } from "./planner.ts";
+import { adoptPlan } from "./history.ts";
+import { BLANK, merge, same } from "./merge.ts";
+import { STATE_VERSION, customServer, pull, push, saveServer, type Remote, type SyncBase, type SyncStatus } from "./sync.ts";
 import {
   EMPTY,
   clampKg,
@@ -9,9 +13,9 @@ import {
   emptyEntry,
   hasWork,
   sanitize,
-  stateExercise,
   activatePlan,
   savePlan,
+  type SetEntry,
   type State
 } from "./state.ts";
 
@@ -50,13 +54,18 @@ export type Store = {
   loaded: boolean;
   saveStatus: "saving" | "saved" | "error";
   retry: () => void;
-  logSet: (ex: Exercise, setIndex: number, reps: number, kg: number) => void;
-  setWeight: (exerciseId: string, kg: number) => void;
-  setRir: (ex: Exercise, index:number, rir:number|null) => void;
-  setWeek: (week: number) => void;
+  sync: { status: SyncStatus; savedAt: string | null; now: () => void; connect: (server: string) => Promise<void> };
+  logSet: (ex: Exercise, setIndex: number, reps: number, kg: number, rir: number | null) => void;
+  startSession: (week: number) => void;
+  closeSession: (key: string) => void;
+  reopenSession: (key: string) => void;
+  swapExercise: (slot: string, catalogId: string | null) => void;
+  /** Cambios que calcula el entrenador, siempre a pedido de la persona. */
+  apply: (change: (state: State) => State) => void;
   markExported: () => void;
   replace: (next: State) => void;
-  saveTrainingPlan: (plan: Plan) => void;
+  saveTrainingPlan: (plan: Plan, edited?: boolean) => void;
+  saveCoachProfile: (profile:CoachProfile, plan?:Plan) => void;
   selectPlan: (id: string|null) => void;
   updateInventory: (inventory: Inventory) => void;
 };
@@ -71,18 +80,27 @@ export function useStore(profile: Profile): Store {
   const alive = useRef(true);
   // Si no pudimos leer, no pisar un historial posiblemente existente con el vacío.
   const readOk = useRef(false);
+  const [sync, setSync] = useState<{ status: SyncStatus; savedAt: string | null }>({ status: "off", savedAt: null });
+  const agreed = useRef<SyncBase | null>(null);
+  const syncing = useRef(false);
+  const again = useRef(false);
+  const timer = useRef(0);
 
   const load = useCallback(() => {
     setReady(false);
     setSaveStatus("saving");
-    void (pending.get(key) ?? Promise.resolve()).catch(() => {}).then(() =>
-      tx("readonly", (s) => s.get(key) as IDBRequest<unknown>)
-    ).then((raw) => {
+    void (pending.get(key) ?? Promise.resolve()).catch(() => {}).then(() => Promise.all([
+      tx("readonly", (s) => s.get(key) as IDBRequest<unknown>),
+      tx("readonly", (s) => s.get("sync:" + key) as IDBRequest<SyncBase | undefined>)
+    ])).then(([raw, base]) => {
       if (!alive.current) return;
+      agreed.current = base ?? null;
       readOk.current = true;
       latest.current = sanitize(raw);
       setState(latest.current);
       setSaveStatus("saved");
+      // Sin esto el navegador puede descartar el historial si falta espacio.
+      void navigator.storage?.persist?.().catch(() => {});
     }).catch(() => {
       if (alive.current) setSaveStatus("error");
     }).finally(() => {
@@ -96,12 +114,13 @@ export function useStore(profile: Profile): Store {
     return () => { alive.current = false; };
   }, [load]);
 
-  const persist = useCallback((next: State) => {
+  const persist = useCallback((next: State, base?: SyncBase | null) => {
     if (!readOk.current) { setSaveStatus("error"); return; }
     const version = ++revision.current;
     setSaveStatus("saving");
     const work = (pending.get(key) ?? Promise.resolve()).catch(() => {}).then(async () => {
-      await tx("readwrite", (s) => s.put(next, key));
+      // En la misma transacción: una base más nueva que el estado parecería un borrado.
+      await tx("readwrite", (s) => { if (base) s.put(base, "sync:" + key); else if (base === null) s.delete("sync:" + key); return s.put(next, key); });
     });
     pending.set(key, work);
     void work.then(() => {
@@ -111,13 +130,78 @@ export function useStore(profile: Profile): Store {
     });
   }, [key]);
 
+  const runSync = useCallback(async () => {
+    clearTimeout(timer.current);
+    if (!readOk.current || !alive.current) return;
+    if (syncing.current) { again.current = true; return; }
+    syncing.current = true;
+    const known = () => customServer() !== "" || agreed.current !== null;
+    try {
+      let remote: Remote = await pull(profile);
+      for (let attempt = 0; attempt < 5; attempt++) {
+        if (!alive.current) return;
+        if (remote.version > STATE_VERSION) { setSync((s) => ({ ...s, status: "outdated" })); return; }
+        const last = agreed.current;
+        // Otra base de datos, o una restaurada de antes: no hay punto en común.
+        const base = last && last.id === remote.id && last.rev <= remote.rev ? last.base : BLANK;
+        const mine = latest.current;
+        const theirs = remote.state ? sanitize(remote.state) : BLANK;
+        const merged = merge(base, mine, theirs);
+        let { rev, savedAt } = remote;
+        if (!same(merged, theirs)) {
+          setSync((s) => ({ ...s, status: "saving" }));
+          const result = await push(profile, rev, merged);
+          if ("conflict" in result) { remote = result.conflict; continue; }
+          ({ rev, savedAt } = result);
+        }
+        if (!alive.current) return;
+        if (!last || last.id !== remote.id || last.rev !== rev || !same(merged, mine)) {
+          agreed.current = { id: remote.id, rev, base: merged };
+          // Lo que se registró mientras viajaba el pedido se conserva encima.
+          latest.current = merge(mine, latest.current, merged);
+          setState(latest.current);
+          persist(latest.current, agreed.current);
+        }
+        setSync({ status: "saved", savedAt });
+        return;
+      }
+      throw new Error("Demasiados cambios a la vez");
+    } catch {
+      if (!alive.current) return;
+      setSync((s) => ({ ...s, status: known() ? "offline" : "off" }));
+      if (known()) timer.current = window.setTimeout(() => void runSync(), 60_000);
+    } finally {
+      syncing.current = false;
+      if (again.current && alive.current) { again.current = false; void runSync(); }
+    }
+  }, [persist, profile]);
+
+  useEffect(() => {
+    if (!ready) return;
+    void runSync();
+    const wake = () => void runSync();
+    addEventListener("online", wake);
+    document.addEventListener("visibilitychange", wake);
+    return () => { clearTimeout(timer.current); removeEventListener("online", wake); document.removeEventListener("visibilitychange", wake); };
+  }, [ready, runSync]);
+
+  const connect = useCallback(async (server: string) => {
+    if (server) await pull(profile, server);
+    else if (agreed.current) { agreed.current = null; persist(latest.current, null); }
+    saveServer(server);
+    setSync({ status: "off", savedAt: null });
+    await runSync();
+  }, [persist, profile, runSync]);
+
   const update = useCallback((fn: (prev: State) => State) => {
     if (!readOk.current) return;
     const next = fn(latest.current);
     latest.current = next;
     setState(next);
     persist(next);
-  }, [persist]);
+    clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => void runSync(), 1500);
+  }, [persist, runSync]);
 
   const retry = useCallback(() => {
     if (!readOk.current) load();
@@ -125,49 +209,43 @@ export function useStore(profile: Profile): Store {
   }, [load, persist]);
 
   const logSet = useCallback(
-    (ex: Exercise, setIndex: number, reps: number, kg: number) => {
+    (ex: Exercise, setIndex: number, reps: number, kg: number, rir: number | null) => {
       if (setIndex < 0 || setIndex >= ex.sets) return;
       update((prev) => {
         const slot = slotKey(prev.week, ex.id);
         const current = prev.log[slot] ?? emptyEntry(ex, prev.weights[ex.id] ?? ex.start);
-        const entry = {
+        const entry: SetEntry = {
+          at: new Date().toISOString(),
           reps: clampReps(current.reps, ex.sets),
           kg: [...current.kg],
-          ...(current.rir?{rir:[...current.rir]}:{})
+          rir: current.rir ? [...current.rir] : current.reps.map(() => null)
         };
         entry.reps[setIndex] = Math.max(0, Math.min(300, Math.floor(reps)));
-        // La serie se queda con el peso que tenía puesto en el momento; si se
-        // deshace vuelve a seguir al peso propuesto del ejercicio.
         entry.kg[setIndex] = clampKg(kg, ex.start);
-        if(entry.rir)entry.rir[setIndex]=null;
+        entry.rir![setIndex] = reps > 0 ? rir : null;
         const log = { ...prev.log };
         if (hasWork(entry)) log[slot] = entry;
         else delete log[slot];
-        return { ...prev, log };
+        return { ...prev, log, weights: { ...prev.weights, [ex.id]: clampKg(kg, ex.start) } };
       });
     },
     [update]
   );
 
-  const setRir = useCallback((ex:Exercise,index:number,rir:number|null)=>update(prev=>{
-    const key=slotKey(prev.week,ex.id),entry=prev.log[key];
-    if(!entry||!entry.reps[index])return prev;
-    const values=entry.rir?[...entry.rir]:entry.reps.map(()=>null);
-    values[index]=rir===null?null:Math.max(0,Math.min(5,Math.round(rir)));
-    return {...prev,log:{...prev.log,[key]:{...entry,rir:values}}};
-  }),[update]);
-
-  const setWeight = useCallback(
-    (exerciseId: string, kg: number) => {
-      update((prev) => {
-        const ex=stateExercise(prev,exerciseId);
-        return ex ? { ...prev, weights: { ...prev.weights, [ex.id]: clampKg(kg, ex.start) } } : prev;
-      });
-    },
-    [update]
-  );
-
-  const setWeek = useCallback((week: number) => update((prev) => ({ ...prev, week: clampWeek(week) })), [update]);
+  const startSession = useCallback((week: number) => update((prev) => ({ ...prev, week: clampWeek(week) })), [update]);
+  const closeSession = useCallback((key: string) => update((prev) => ({ ...prev, closed: { ...prev.closed, [key]: new Date().toISOString() } })), [update]);
+  const reopenSession = useCallback((key: string) => update((prev) => {
+    const closed = { ...prev.closed };
+    delete closed[key];
+    return { ...prev, closed };
+  }), [update]);
+  const swapExercise = useCallback((slot: string, catalogId: string | null) => update((prev) => {
+    // Con series ya registradas, cambiar el ejercicio las atribuiría a otro.
+    if (prev.log[slot]) return prev;
+    const swaps = { ...prev.swaps };
+    if (catalogId) swaps[slot] = catalogId; else delete swaps[slot];
+    return { ...prev, swaps };
+  }), [update]);
 
   const markExported = useCallback(
     () => update((prev) => ({ ...prev, lastExport: new Date().toISOString() })),
@@ -176,8 +254,9 @@ export function useStore(profile: Profile): Store {
 
   const replace = useCallback((next: State) => update(() => next), [update]);
 
-  const saveTrainingPlan = useCallback((plan: Plan)=>update(prev=>savePlan(prev,plan)),[update]);
+  const saveTrainingPlan = useCallback((plan: Plan, edited = false)=>update(prev=>edited?adoptPlan(prev,plan,Date.now()):savePlan(prev,plan)),[update]);
   const selectPlan = useCallback((id: string|null)=>update(prev=>activatePlan(prev,id)),[update]);
   const updateInventory = useCallback((inventory: Inventory)=>update(prev=>({...prev,inventory:{...prev.inventory,...inventory}})),[update]);
-  return { saveTrainingPlan, selectPlan, updateInventory, setRir, state, ready, loaded: readOk.current, saveStatus, retry, logSet, setWeight, setWeek, markExported, replace };
+  const saveCoachProfile=useCallback((profile:CoachProfile, plan?:Plan)=>update(prev=>{const next={...prev,coachProfile:normalizeCoach(profile)};return plan?savePlan(next,plan):next}),[update]);
+  return { sync: { ...sync, now: () => void runSync(), connect }, saveCoachProfile, saveTrainingPlan, selectPlan, updateInventory, state, ready, loaded: readOk.current, saveStatus, retry, logSet, startSession, closeSession, reopenSession, swapExercise, apply: update, markExported, replace };
 }

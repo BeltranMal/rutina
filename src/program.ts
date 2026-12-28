@@ -22,6 +22,12 @@ export type Equip = {
 export type Exercise = {
   catalogId?: string;
   hasReference?: boolean;
+  /** Peso libre o propio: se puede elegir, pero el generador no lo propone. */
+  free?: boolean;
+  /** Se hace con el propio cuerpo: 0 kg es un peso válido. */
+  body?: boolean;
+  /** Las "repeticiones" son segundos. */
+  timed?: boolean;
   id: string;
   day: string;
   name: string;

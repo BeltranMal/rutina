@@ -1,43 +1,53 @@
-"""Progressive overload from real UI records, no fake recommendation state."""
-import os
-from playwright.sync_api import sync_playwright
-URL=os.environ.get("RUTINA_URL","http://127.0.0.1:4178/rutina/")
-with sync_playwright() as p:
-    b=p.chromium.launch(executable_path=os.environ.get("RUTINA_CHROMIUM"),headless=True)
-    c=b.new_context(viewport={"width":390,"height":844},is_mobile=True,has_touch=True)
-    page=c.new_page(); errors=[]
-    page.on("pageerror",lambda e:errors.append(str(e)))
+"""Cinco semanas reales de calendario: repeticiones, salto de peso, pausa, y la progresión sobrevive a editar la rutina."""
+from _app import URL, app
+
+with app() as a:
+    page = a.page
+    page.clock.install(time="2026-11-02T08:30:00")  # lunes
     page.goto(URL)
-    page.get_by_role("button",name="Empezar entrenamiento").click()
-    page.get_by_label("Peso en kg").fill("100")
-    page.get_by_label("Peso en kg").press("Tab")
-    def log_session(n):
-        for i in range(2):
-            assert page.get_by_label("Repeticiones que hiciste").input_value()==str(n)
-            page.get_by_role("button",name="Registrar serie").click()
-            if i==0: page.get_by_role("button",name="SALTAR").click()
-            page.get_by_role("button",name="Podía 2–3 más").click()
-        page.get_by_text("✓ Guardado local",exact=True).wait_for()
-    def week(n):
-        page.get_by_text("Semana "+str(n-1),exact=True).click()
-        page.get_by_role("button",name="Semana siguiente").click()
-        page.get_by_text("Semana "+str(n),exact=True).wait_for()
-    log_session(10)
-    week(2)
-    page.get_by_text("Una repetición más",exact=True).wait_for()
-    log_session(11)
-    week(3);log_session(12)
-    week(4)
-    page.get_by_text("Listo para probar un poco más de peso",exact=True).wait_for()
-    page.get_by_role("button",name="Probar 110 kg").click()
-    page.get_by_text("Adaptá la nueva carga",exact=True).wait_for()
-    page.wait_for_function("document.querySelector('input#actual-reps').value === '8'")
-    assert page.get_by_label("Peso en kg").input_value()=="110"
-    page.get_by_text("✓ Guardado local",exact=True).wait_for()
-    page.reload()
-    page.get_by_role("button",name="Continuar entrenamiento").click()
-    assert page.get_by_label("Repeticiones que hiciste").input_value()=="8"
-    assert page.get_by_label("Peso en kg").input_value()=="110"
-    assert not errors,errors
-    print("PASS: 10→11→12→110kg/8, advice persisted across reload")
-    b.close()
+    a.onboard()
+
+    def first_row():
+        return page.locator(".board li").first.inner_text()
+
+    def session(kg=None):
+        """Hace solo el primer ejercicio y cierra."""
+        page.locator(".dock button").click()
+        a.log(kg=kg)
+        a.button("Saltar descanso").click()
+        a.log()
+        a.button("Terminar sesión").click()
+        page.get_by_role("dialog").get_by_role("button", name="Terminar sesión").click()
+        done = page.locator(".finished").inner_text()
+        a.button("Listo").click()
+        a.saved()
+        return done
+
+    def go(date):
+        page.clock.set_system_time(date + "T08:30:00")
+        page.reload()
+        page.locator(".board").wait_for()
+
+    # La prensa abre los días 1 y 3; la hack, el 2. Comparten progresión entre días.
+    session(100)
+    go("2026-11-04"); assert "Sentadilla hack" in first_row(); session(40)
+    go("2026-11-06"); assert "Una repetición más" in first_row() and "2 × 11" in first_row(), first_row()
+    assert page.locator(".board li").first.bounding_box()["height"] < 100, "fila deformada"
+    assert "+1 repetición" in session()
+    go("2026-11-09"); assert "2 × 12" in first_row(), first_row(); session()
+    go("2026-11-11"); session()
+    go("2026-11-13"); assert "Subís 10" in first_row() and "110" in first_row(), first_row()
+    assert "+10 kg" in session()
+
+    # Editar la rutina no borra lo que levantás.
+    a.tab("Rutina"); a.button("Modificar").click(); a.button("Guardar rutina").click(); a.saved(); a.tab("Hoy")
+    go("2026-11-16")
+    assert "110" in first_row(), first_row()
+    page.reload(); assert "110" in first_row()
+
+    # Cuatro semanas sin ir: vuelve más liviano y no perdió el lugar.
+    go("2026-12-14"); assert "Vuelta tranquila" in first_row() and "100" in first_row(), first_row()
+    go("2026-12-15"); page.get_by_role("heading", name="Hoy descansás").wait_for()
+    a.tab("Progreso")
+    assert "de fuerza" in page.locator(".marks").inner_text()
+    print("PASS: 10→11→12→110 kg entre días, editar conserva pesos, pausa baja la carga")

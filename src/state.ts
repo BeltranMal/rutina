@@ -1,7 +1,8 @@
 // Lógica pura del estado: sin DOM, sin IndexedDB, sin Preact. Todo lo que entra
 // a la app —lo que estaba guardado, lo que se importa de un JSON— pasa por acá.
-import { PROGRAM, exerciseById, slotKey, type Exercise } from "./program.ts";
-import { allPlanExercises, normalizeInventory, normalizePlan, planExercises, type Inventory, type Plan } from "./planner.ts";
+import { normalizeCoach, type CoachProfile } from "./coach-profile.ts";
+import { PROGRAM, slotKey, type Exercise } from "./program.ts";
+import { allPlanExercises, catalogById, normalizeInventory, normalizePlan, planExercises, type Inventory, type Plan } from "./planner.ts";
 
 /**
  * Una serie guarda sus propias reps *y su propio peso*. Guardar un solo kg por
@@ -9,7 +10,7 @@ import { allPlanExercises, normalizeInventory, normalizePlan, planExercises, typ
  * las series ya registradas, y que la comparación con la semana anterior fuera
  * contra un peso que ya no era el de entonces.
  */
-export type SetEntry = { reps: number[]; kg: number[]; rir?: (number|null)[] };
+export type SetEntry = { reps: number[]; kg: number[]; rir?: (number|null)[]; /** ISO de la última serie registrada. */ at?: string };
 
 export type State = {
   week: number;
@@ -22,9 +23,16 @@ export type State = {
   activePlan: string | null;
   planWeeks: Record<string, number>;
   inventory: Inventory;
+  coachProfile: CoachProfile|null;
+  /** Ejercicio hecho en lugar del planificado, solo en ese slot. */
+  swaps: Record<string, string>;
+  /** Sesiones dadas por terminadas: "plan/wN/día" → ISO. */
+  closed: Record<string, string>;
+  /** Marcas del entrenador → ISO: molestias, semanas livianas, consejos ya respondidos. */
+  coach: Record<string, string>;
 };
 
-export const EMPTY: State = { week: 1, log: {}, weights: {}, lastExport: null, plans: {}, activePlan: null, planWeeks: {}, inventory: {} };
+export const EMPTY: State = { week: 1, log: {}, weights: {}, lastExport: null, plans: {}, activePlan: null, planWeeks: {}, inventory: {}, coachProfile:null, swaps: {}, closed: {}, coach: {} };
 
 export function clampWeek(v: unknown): number {
   const n = Math.floor(Number(v));
@@ -54,6 +62,8 @@ export function hasWork(entry: SetEntry): boolean {
   return entry.reps.some((v) => v > 0);
 }
 
+const isDate = (v: unknown): v is string => typeof v === "string" && !Number.isNaN(Date.parse(v));
+
 /**
  * Acepta el formato viejo, donde el valor del slot era el array de reps pelado y
  * el peso vivía aparte por ejercicio. En ese caso se le asigna a cada serie el
@@ -69,7 +79,7 @@ function toEntry(raw: unknown, ex: Exercise, fallbackKg: number): SetEntry {
     return Number.isFinite(v) && v >= 0 ? clampKg(v, fallbackKg) : fallbackKg;
   });
   const rir=Array.isArray(src.rir)?reps.map((r,i)=>r>0&&typeof src.rir?.[i]==="number"&&Number.isFinite(src.rir[i])?Math.max(0,Math.min(5,Math.round(src.rir[i]!))):null):undefined;
-  return { reps, kg, ...(rir?{rir}:{}) };
+  return { reps, kg, ...(rir?{rir}:{}), ...(isDate(src.at)?{at:src.at}:{}) };
 }
 
 export function sanitize(raw: unknown): State {
@@ -104,11 +114,22 @@ export function sanitize(raw: unknown): State {
     if (hasWork(entry)) log[slot] = entry;
   }
 
+  const swaps: Record<string, string> = {};
+  for (const [slot, id] of Object.entries(src.swaps ?? {})) {
+    const [prefix, row] = slot.split(":");
+    if (/^w\d+$/.test(prefix) && lookup.has(row ?? "") && typeof id === "string" && catalogById(id)) swaps[slot] = id;
+  }
+  const closed: Record<string, string> = {};
+  for (const [key, at] of Object.entries(src.closed ?? {})) if (/^[\w-]+\/w\d+\/[\w-]+$/.test(key) && isDate(at)) closed[key] = at;
+
+  const coach: Record<string, string> = {};
+  for (const [key, at] of Object.entries(src.coach ?? {})) if (/^[a-z]+(:[\w:.-]{1,140})?$/.test(key) && isDate(at)) coach[key] = at;
+
   const lastExport = typeof src.lastExport === "string" && !Number.isNaN(Date.parse(src.lastExport))
     ? src.lastExport
     : null;
 
-  return { week: clampWeek(src.week), log, weights, lastExport, plans, activePlan, planWeeks, inventory };
+  return { week: clampWeek(src.week), log, weights, lastExport, plans, activePlan, planWeeks, inventory, coachProfile:normalizeCoach(src.coachProfile), swaps, closed, coach };
 }
 
 /* ------------------------------------------------------------------ */
@@ -157,17 +178,6 @@ export function daysSinceExport(state: State, now: number): number | null {
   return Math.floor((now - Date.parse(state.lastExport)) / 86400000);
 }
 
-/** Semanas con algo registrado, de la más reciente a la más vieja. */
-export function historyFor(state: State, exerciseId: string): { week: number; entry: SetEntry }[] {
-  const out: { week: number; entry: SetEntry }[] = [];
-  for (const [slot, entry] of Object.entries(state.log)) {
-    const [prefix, id] = slot.split(":");
-    if (id !== exerciseId) continue;
-    out.push({ week: Number(prefix.slice(1)), entry });
-  }
-  return out.sort((a, b) => b.week - a.week);
-}
-
 /** Resumen de la sesión real, incluyendo solo las series registradas. */
 export function sessionSummary(state: State, day: string) {
   const list = planExercises(currentPlan(state),day);
@@ -192,9 +202,6 @@ export function secondsRemaining(deadline: number, now: number): number {
 
 export function currentPlan(state: State): Plan | null {
   return state.activePlan && Object.hasOwn(state.plans,state.activePlan) ? state.plans[state.activePlan] : null;
-}
-export function stateExercise(state: State, id: string): Exercise | undefined {
-  return exerciseById(id) ?? Object.values(state.plans).flatMap(allPlanExercises).find(e=>e.id===id);
 }
 export function activatePlan(state: State, id: string|null): State {
   if(id!==null&&!Object.hasOwn(state.plans,id))return state;

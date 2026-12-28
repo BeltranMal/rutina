@@ -1,8 +1,10 @@
 // Cachear el HTML y sus assets versionados juntos para que la primera visita
 // ya funcione offline. No borrar cachés de las otras apps de GitHub Pages.
-const CACHE = "rutina-v5";
+const CACHE = "rutina-v12";
 const ROOT = new URL(self.registration.scope).pathname;
-const SHELL = [ROOT + "manifest.webmanifest", ROOT + "favicon.svg", ROOT + "icon-180.png", ...['ref/crunch-maquina-0.webp', 'ref/crunch-maquina-1.webp', 'ref/curl-predicador-0.webp', 'ref/curl-predicador-1.webp', 'ref/face-pull-0.webp', 'ref/face-pull-1.webp', 'ref/femoral-sentado-0.webp', 'ref/femoral-sentado-1.webp', 'ref/gemelos-0.webp', 'ref/gemelos-1.webp', 'ref/hack-squat-0.webp', 'ref/hack-squat-1.webp', 'ref/isquios-0.webp', 'ref/isquios-1.webp', 'ref/jalon-0.webp', 'ref/jalon-1.webp', 'ref/laterales-maquina-0.webp', 'ref/laterales-maquina-1.webp', 'ref/martillo-polea-0.webp', 'ref/martillo-polea-1.webp', 'ref/pec-deck-0.webp', 'ref/pec-deck-1.webp', 'ref/prensa-0.webp', 'ref/prensa-1.webp', 'ref/press-hombro-maquina-0.webp', 'ref/press-hombro-maquina-1.webp', 'ref/press-pecho-maquina-0.webp', 'ref/press-pecho-maquina-1.webp', 'ref/pullover-0.webp', 'ref/pullover-1.webp', 'ref/remo-maquina-0.webp', 'ref/remo-maquina-1.webp', 'ref/remo-polea-0.webp', 'ref/remo-polea-1.webp', 'ref/triceps-polea-0.webp', 'ref/triceps-polea-1.webp'].map(path => ROOT + path)];
+// Un Vary: Origin no puede dejar afuera un asset ya guardado.
+const MATCH = { ignoreVary: true };
+const SHELL = [ROOT + "manifest.webmanifest", ROOT + "favicon.svg", ROOT + "icon-180.png", ROOT + "fonts/archivo.woff2", ROOT + "model/body.bin", ROOT + "model/relief.webp", ROOT + "model/muscles.png", ...['ref/crunch-maquina-0.webp', 'ref/crunch-maquina-1.webp', 'ref/curl-predicador-0.webp', 'ref/curl-predicador-1.webp', 'ref/face-pull-0.webp', 'ref/face-pull-1.webp', 'ref/femoral-sentado-0.webp', 'ref/femoral-sentado-1.webp', 'ref/gemelos-0.webp', 'ref/gemelos-1.webp', 'ref/hack-squat-0.webp', 'ref/hack-squat-1.webp', 'ref/isquios-0.webp', 'ref/isquios-1.webp', 'ref/jalon-0.webp', 'ref/jalon-1.webp', 'ref/laterales-maquina-0.webp', 'ref/laterales-maquina-1.webp', 'ref/martillo-polea-0.webp', 'ref/martillo-polea-1.webp', 'ref/pec-deck-0.webp', 'ref/pec-deck-1.webp', 'ref/prensa-0.webp', 'ref/prensa-1.webp', 'ref/press-hombro-maquina-0.webp', 'ref/press-hombro-maquina-1.webp', 'ref/press-pecho-maquina-0.webp', 'ref/press-pecho-maquina-1.webp', 'ref/pullover-0.webp', 'ref/pullover-1.webp', 'ref/remo-maquina-0.webp', 'ref/remo-maquina-1.webp', 'ref/remo-polea-0.webp', 'ref/remo-polea-1.webp', 'ref/triceps-polea-0.webp', 'ref/triceps-polea-1.webp'].map(path => ROOT + path)];
 
 async function cachePage(cache, response) {
   if (!response.ok) throw new Error("HTML no disponible");
@@ -13,7 +15,7 @@ async function cachePage(cache, response) {
     .filter((url) => url.origin === self.location.origin && url.pathname.startsWith(ROOT + "assets/"))
     .map((url) => url.href);
   if (!assets.some((url) => url.endsWith(".js"))) throw new Error("HTML sin aplicación");
-  const missing = (await Promise.all(assets.map(async (url) => (await cache.match(url)) ? null : url))).filter(Boolean);
+  const missing = (await Promise.all(assets.map(async (url) => (await cache.match(url, MATCH)) ? null : url))).filter(Boolean);
   if (missing.length) await cache.addAll(missing);
   await cache.put(ROOT, response.clone());
   return response;
@@ -40,20 +42,20 @@ self.addEventListener("fetch", (event) => {
   const req = event.request;
   if (req.method !== "GET") return;
   const url = new URL(req.url);
-  if (url.origin !== self.location.origin || !url.pathname.startsWith(ROOT)) return;
+  if (url.origin !== self.location.origin || !url.pathname.startsWith(ROOT) || url.pathname.startsWith(ROOT + "api/")) return;
 
   if (req.mode === "navigate") {
     event.respondWith((async () => {
       const cache = await caches.open(CACHE);
       try { return await cachePage(cache, await fetch(req)); }
-      catch { return (await cache.match(ROOT)) ?? Response.error(); }
+      catch { return (await cache.match(ROOT, MATCH)) ?? Response.error(); }
     })());
     return;
   }
 
   event.respondWith((async () => {
     const cache = await caches.open(CACHE);
-    const hit = await cache.match(req);
+    const hit = await cache.match(req, MATCH);
     if (hit) return hit;
     const res = await fetch(req);
     if (res.ok) await cache.put(req, res.clone()).catch(() => {});
